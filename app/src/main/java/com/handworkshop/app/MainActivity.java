@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.view.Display;
 import android.view.WindowManager;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
@@ -27,12 +28,12 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(Color.parseColor("#0d0f12"));
         getWindow().setNavigationBarColor(Color.parseColor("#0d0f12"));
+        requestMaxRefreshRate();
 
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#0d0f12"));
         setContentView(web);
 
-        // يقدّم ملفات التطبيق من داخل الـ APK نفسه، بدون أي موقع
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
                 .build();
@@ -56,6 +57,27 @@ public class MainActivity extends Activity {
             }
         });
         web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+    }
+
+    // يطلب من الشاشة أعلى معدل تحديث متاح (مثل 120Hz) بنفس الدقة
+    @SuppressWarnings("deprecation")
+    private void requestMaxRefreshRate() {
+        try {
+            Display disp = getWindowManager().getDefaultDisplay();
+            Display.Mode cur = disp.getMode();
+            Display.Mode best = cur;
+            for (Display.Mode m : disp.getSupportedModes()) {
+                if (m.getPhysicalWidth() == cur.getPhysicalWidth()
+                        && m.getPhysicalHeight() == cur.getPhysicalHeight()
+                        && m.getRefreshRate() > best.getRefreshRate()) {
+                    best = m;
+                }
+            }
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredDisplayModeId = best.getModeId();
+            lp.preferredRefreshRate = best.getRefreshRate();
+            getWindow().setAttributes(lp);
+        } catch (Throwable ignored) { }
     }
 
     private void askCamera(PermissionRequest r) {
