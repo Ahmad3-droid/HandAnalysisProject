@@ -1,0 +1,56 @@
+name: build-apk
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack project
+        run: unzip -q project.zip -d src
+
+      - name: Bundle MediaPipe and three.js inside the app
+        working-directory: src
+        run: |
+          mkdir -p app/src/main/assets/mp
+          npm pack @mediapipe/hands@0.4.1675469240
+          tar -xzf mediapipe-hands-*.tgz
+          cp -r package/* app/src/main/assets/mp/
+          rm -rf package
+          npm pack three@0.128.0
+          tar -xzf three-0.128.0.tgz
+          cp package/build/three.min.js app/src/main/assets/three.min.js
+          rm -rf package
+          ls -la app/src/main/assets app/src/main/assets/mp
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK
+        working-directory: src
+        run: gradle assembleDebug --no-daemon
+
+      - name: Collect APK
+        run: cp src/app/build/outputs/apk/debug/app-debug.apk hand-workshop.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hand-workshop-apk
+          path: hand-workshop.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: ورشة اليد v${{ github.run_number }}
+          files: hand-workshop.apk

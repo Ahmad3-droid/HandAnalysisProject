@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0d0f12">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<title>ورشة اليد</title>
+<style>
+  :root { --bg:#0d0f12; --ink:#f2efe8; --dim:#a8a59c; --accent:#7dffb2; --panel:rgba(13,15,18,.78); --nav:66px; }
+  * { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; background:var(--bg); color:var(--ink); overflow:hidden; overscroll-behavior:none;
+    font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif; }
+  #stage { position:fixed; inset:0; }
+  video, canvas { position:absolute; inset:0; width:100%; height:100%; }
+  video { object-fit:cover; }
+  video.mirror { transform:scaleX(-1); }
+  button { font:inherit; color:inherit; cursor:pointer; border:0; background:none; }
+  button:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+
+  #hud { position:fixed; left:0; right:0; top:0; z-index:3; display:flex; justify-content:space-between; align-items:flex-start; gap:10px;
+    padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 0; pointer-events:none; }
+  .chip { background:var(--panel); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); border-radius:14px; padding:9px 13px; font-size:15px; line-height:1.5; }
+  #status b { color:var(--accent); }
+  #gear { pointer-events:auto; width:44px; height:44px; border-radius:14px; background:var(--panel); display:grid; place-items:center; }
+  svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+
+  #tools { position:fixed; left:12px; right:12px; z-index:3; display:flex; justify-content:center; pointer-events:none;
+    bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px) + 10px); }
+  .tool { display:none; pointer-events:auto; gap:8px; align-items:center; flex-wrap:wrap; justify-content:center; }
+  .tool.on { display:flex; }
+  .tool .btn, .chipbtn { background:rgba(255,255,255,.1); border-radius:12px; padding:8px 14px; font-size:15px; }
+  .chipbtn.sel { background:var(--accent); color:#07140d; font-weight:700; }
+  .tool.panel { display:none; flex-direction:column; align-items:stretch; width:100%; max-height:46vh; overflow:auto; border-radius:18px; padding:12px 14px; }
+  .tool.panel.on { display:flex; }
+  .hand { padding:6px 0 10px; border-bottom:1px solid rgba(255,255,255,.1); }
+  .hand:last-of-type { border-bottom:0; }
+  .hand small, .dim { color:var(--dim); font-size:13px; }
+  .hand p { font-size:13px; color:var(--dim); margin-top:6px; line-height:1.6; }
+  .row { display:grid; grid-template-columns:64px 1fr 44px; align-items:center; gap:10px; font-size:14px; margin-top:6px; }
+  .row em { font-style:normal; color:var(--dim); text-align:start; font-variant-numeric:tabular-nums; }
+  .bar { height:8px; border-radius:4px; background:rgba(255,255,255,.12); overflow:hidden; display:block; }
+  .bar u { display:block; height:100%; background:var(--accent); text-decoration:none; }
+
+  #nav { position:fixed; left:0; right:0; bottom:0; z-index:4; display:flex; overflow-x:auto; scrollbar-width:none; background:rgba(13,15,18,.94); border-top:1px solid rgba(255,255,255,.08);
+    height:calc(var(--nav) + env(safe-area-inset-bottom,0px)); padding-bottom:env(safe-area-inset-bottom,0px); }
+  #nav button { flex:0 0 78px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; font-size:12.5px; color:var(--dim); }
+  #nav button.on { color:var(--accent); }
+
+  #sheet { position:fixed; inset:0; z-index:12; background:rgba(0,0,0,.5); display:none; align-items:flex-end; }
+  #sheet.on { display:flex; }
+  #sheet > div { width:100%; background:#171a1f; border-radius:22px 22px 0 0; padding:18px 18px calc(env(safe-area-inset-bottom,0px) + 18px); display:flex; flex-direction:column; gap:14px; }
+  #sheet h2 { font-size:18px; }
+  .set { display:flex; justify-content:space-between; align-items:center; gap:14px; font-size:16px; }
+  .set input[type=range] { width:50%; accent-color:var(--accent); }
+  .sw { width:50px; height:30px; border-radius:15px; background:rgba(255,255,255,.18); position:relative; flex:none; }
+  .sw::after { content:""; position:absolute; top:3px; right:3px; width:24px; height:24px; border-radius:50%; background:#fff; transition:transform .15s; }
+  .sw.on { background:var(--accent); }
+  .sw.on::after { transform:translateX(-20px); }
+  .wide { background:rgba(255,255,255,.1); border-radius:12px; padding:12px; font-size:16px; text-align:center; }
+  .wide.go { background:var(--accent); color:#07140d; font-weight:700; }
+
+  #start { position:fixed; inset:0; z-index:9; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:28px; text-align:center; }
+  #start img { width:96px; height:96px; border-radius:22px; }
+  #start h1 { font-size:30px; }
+  #start p { color:var(--dim); max-width:32ch; line-height:1.8; font-size:16px; }
+  #go { background:var(--accent); color:#07140d; border-radius:16px; padding:16px 36px; font-size:18px; font-weight:700; }
+  #err { color:#ff9b8a; max-width:34ch; line-height:1.7; font-size:15px; }
+  #nav::-webkit-scrollbar { display:none; }
+  .sep { flex-basis:100%; height:0; }
+  .dot { width:30px; height:30px; border-radius:50%; border:2px solid rgba(255,255,255,.35); }
+  .dot.sel { border-color:#fff; box-shadow:0 0 0 2px var(--accent); }
+  #home { position:fixed; inset:0; z-index:9; background:var(--bg); overflow:auto; display:none;
+    padding:calc(env(safe-area-inset-top,0px) + 18px) 16px calc(env(safe-area-inset-bottom,0px) + 24px); }
+  #home.on { display:block; }
+  #home header { display:flex; align-items:center; gap:14px; margin-bottom:18px; }
+  #home header img { width:56px; height:56px; border-radius:14px; }
+  #home header div { flex:1; }
+  #home h1 { font-size:26px; }
+  #home header p { color:var(--dim); font-size:14px; margin-top:2px; line-height:1.5; }
+  #gear2 { width:44px; height:44px; border-radius:14px; background:rgba(255,255,255,.08); display:grid; place-items:center; }
+  #cards { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .card { text-align:start; background:rgba(255,255,255,.06); border-radius:20px; padding:16px; min-height:132px; display:flex; flex-direction:column; gap:8px; }
+  .card .ic svg { width:34px; height:34px; stroke-width:1.6; }
+  .card b { font-size:17px; }
+  .card small { font-size:13px; color:var(--dim); line-height:1.6; }
+  #herr { color:#ff9b8a; margin-top:14px; line-height:1.7; font-size:15px; min-height:24px; }
+  #install2 { margin-top:10px; width:100%; }
+</style>
+</head>
+<body>
+
+<div id="home" class="on">
+  <header><img src="icon-192.png" alt=""><div><h1>ورشة اليد</h1><p>اختر قسماً ثم ابدأ بيدك أمام الكاميرا</p></div><button id="gear2" aria-label="الإعدادات"></button></header>
+  <div id="cards"></div>
+  <div id="herr" role="alert"></div>
+  <button class="wide go" id="install2" style="display:none">تثبيت التطبيق على الهاتف</button>
+</div>
+
+<div id="stage">
+  <video id="cam" playsinline muted></video>
+  <canvas id="skel"></canvas>
+  <canvas id="gl"></canvas>
+</div>
+
+<div id="hud">
+  <div class="chip" id="status">جاري التحميل…</div>
+  <button id="gear" aria-label="الإعدادات"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</div>
+
+<div id="tools">
+  <div class="tool chip on" id="t-shapes">١ خط · ٢ مستطيل · ٣ هرم · ٤ أو ٥ مكعّب · اليد الثانية للحجم</div>
+  <div class="tool" id="t-draw"><button class="btn chip" id="undo">تراجع</button><button class="btn chip" id="clr-d">مسح الكل</button></div>
+  <div class="tool" id="t-geo">
+    <button class="btn chip" data-g="cube">+ مكعب</button><button class="btn chip" data-g="sphere">+ كرة</button><button class="btn chip" data-g="cylinder">+ أسطوانة</button>
+    <button class="btn chip" data-g="cone">+ مخروط</button><button class="btn chip" data-g="torus">+ حلقة</button><button class="btn chip" data-g="octa">+ معيّن</button>
+    <button class="btn chip" id="geo-clr">مسح</button>
+  </div>
+  <div class="tool" id="t-invent">
+    <button class="btn chip" id="inv-new">ابتكر شكلاً جديداً</button><button class="btn chip" id="inv-stamp">ثبّت الشكل</button><button class="btn chip" id="inv-clr">مسح</button>
+  </div>
+  <div class="tool" id="t-make">
+    <button class="chipbtn chip sel" data-sub="build">بناء</button><button class="chipbtn chip" data-sub="move">تحريك</button><i class="sep"></i>
+    <button class="chipbtn chip sel" data-p="cube">مكعب</button><button class="chipbtn chip" data-p="sphere">كرة</button><button class="chipbtn chip" data-p="cylinder">أسطوانة</button><button class="chipbtn chip" data-p="cone">مخروط</button><i class="sep"></i>
+    <span id="dots" style="display:flex;gap:8px"></span><button class="btn chip" id="mk-clr">مسح</button>
+  </div>
+  <div class="tool" id="t-control">
+    <button class="chipbtn chip" data-m="cube">مكعّب</button><button class="chipbtn chip" data-m="sphere">كرة</button>
+    <button class="chipbtn chip" data-m="torus">حلقة</button><button class="chipbtn chip" data-m="knot">عقدة</button>
+    <button class="chipbtn chip" data-m="pyramid">هرم</button>
+  </div>
+  <div class="tool" id="t-asm">
+    <button class="chipbtn chip sel" data-am="join">تركيب</button><button class="chipbtn chip" data-am="split">فكّ</button><i class="sep"></i>
+    <button class="btn chip" data-a="cube">+ مكعب</button><button class="btn chip" data-a="sphere">+ كرة</button><button class="btn chip" data-a="cylinder">+ أسطوانة</button>
+    <button class="btn chip" data-a="cone">+ مخروط</button><button class="btn chip" data-a="torus">+ حلقة</button><button class="btn chip" data-a="octa">+ معيّن</button>
+    <button class="btn chip" data-a="invent">+ مبتكر</button><button class="btn chip" id="asm-clr">مسح</button>
+  </div>
+  <div class="tool panel chip" id="t-analysis"><div id="ana"></div></div>
+</div>
+
+<nav id="nav"></nav>
+
+<div id="sheet">
+  <div>
+    <h2>الإعدادات</h2>
+    <div class="set"><span>إظهار هيكل اليد</span><button class="sw" id="sw-skel" aria-label="إظهار هيكل اليد"></button></div>
+    <div class="set"><span>دقة عالية (أبطأ قليلاً)</span><button class="sw" id="sw-hi" aria-label="دقة عالية"></button></div>
+    <div class="set"><span>تنعيم الحركة</span><input type="range" id="smooth" min="0" max="100"></div>
+    <button class="wide" id="flip">قلب الكاميرا</button>
+    <button class="wide go" id="install" style="display:none">تثبيت التطبيق على الهاتف</button>
+    <button class="wide" id="close">إغلاق</button>
+  </div>
+</div>
+
+<script src="three.min.js"></script>
+<script src="mp/hands.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const video = $('cam'), skel = $('skel'), glc = $('gl'), statusEl = $('status');
+  const sctx = skel.getContext('2d');
+  const S = { mode: 'shapes', facing: 'user', skeleton: true, hi: true, smooth: 50, model: 'cube' };
+  try { Object.assign(S, JSON.parse(localStorage.getItem('hw') || '{}')); } catch (e) {}
+  const save = () => { try { localStorage.setItem('hw', JSON.stringify(S)); } catch (e) {} };
+  let W = innerWidth, H = innerHeight, DPR = 1, stream = null, hands = null, running = false;
+
+  /* ---------- PWA ---------- */
+    let installEvt = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('install').style.display = $('install2').style.display = ''; });
+  $('install').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('install').style.display = $('install2').style.display = 'none'; };
+  $('install2').onclick = $('install').onclick;
+
+  /* ---------- Three.js ---------- */
+  const renderer = new THREE.WebGLRenderer({ canvas: glc, alpha: true, antialias: true });
+  renderer.setClearColor(0x000000, 0);
+  const scene = new THREE.Scene();
+  const FOV = 50;
+  const cam3 = new THREE.PerspectiveCamera(FOV, 1, 10, 5000);
+  scene.add(new THREE.AmbientLight(0xffffff, .65));
+  const sun = new THREE.DirectionalLight(0xffffff, .9); sun.position.set(200, 400, 700); scene.add(sun);
+  const gShapes = new THREE.Group(), gDraw = new THREE.Group(), gGeo = new THREE.Group(), gInv = new THREE.Group(), gMake = new THREE.Group(), gAsm = new THREE.Group(), gModel = new THREE.Group();
+  scene.add(gShapes, gDraw, gGeo, gInv, gMake, gAsm, gModel);
+
+  function resize() {
+    W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
+    renderer.setPixelRatio(DPR); renderer.setSize(W, H, false);
+    skel.width = W * DPR; skel.height = H * DPR;
+    cam3.aspect = W / H; cam3.position.z = (H / 2) / Math.tan(FOV * Math.PI / 360); cam3.updateProjectionMatrix();
+  }
+  addEventListener('resize', resize); resize();
+
+  /* ---------- أدوات هندسية ---------- */
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const FING = [[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]];
+  const FCOL = ['#ff7a9a', '#ffd84a', '#7dffb2', '#5ff2ff', '#b69bff'];
+  const FN = ['الإبهام', 'السبابة', 'الوسطى', 'البنصر', 'الخنصر'];
+
+  function toScreen(p) {
+    const vw = video.videoWidth || 1, vh = video.videoHeight || 1;
+    const s = Math.max(W / vw, H / vh), ox = (vw * s - W) / 2, oy = (vh * s - H) / 2;
+    let x = p.x * vw * s - ox; const y = p.y * vh * s - oy;
+    if (S.facing === 'user') x = W - x;
+    return { x, y };
+  }
+  function bend(a, b, c) {
+    const x1 = a.x - b.x, y1 = a.y - b.y, z1 = a.z - b.z, x2 = c.x - b.x, y2 = c.y - b.y, z2 = c.z - b.z;
+    const m = Math.hypot(x1, y1, z1) * Math.hypot(x2, y2, z2) || 1e-6;
+    return 180 - Math.acos(clamp((x1 * x2 + y1 * y2 + z1 * z2) / m, -1, 1)) * 180 / Math.PI;
+  }
+  function fingerStats(p) {
+    const bends = FING.map(f => (bend(p[0], p[f[0]], p[f[1]]) + bend(p[f[0]], p[f[1]], p[f[2]]) + bend(p[f[1]], p[f[2]], p[f[3]])) / 3);
+    const up = bends.map((b, i) => i === 0 ? (b < 22 && d3(p[4], p[5]) > d3(p[3], p[5]) * 1.1) : b < 26);
+    return { bends, n: up.filter(Boolean).length };
+  }
+  function smoothLm(prev, cur, a, adaptive) {
+    if (!prev) return cur.map(p => ({ x: p.x, y: p.y, z: p.z }));
+    let al = a;
+    if (adaptive) al = Math.min(1, a + Math.hypot(cur[0].x - prev[0].x, cur[0].y - prev[0].y) * 12);
+    return cur.map((p, i) => ({ x: prev[i].x + (p.x - prev[i].x) * al, y: prev[i].y + (p.y - prev[i].y) * al, z: prev[i].z + (p.z - prev[i].z) * al }));
+  }
+  function palmQuat(h) {
+    const p = h.wl, mir = S.facing === 'user';
+    const c = q => new THREE.Vector3(mir ? -q.x : q.x, -q.y, -q.z);
+    const Y = c(p[9]).sub(c(p[0])).normalize();
+    const side = c(p[5]).sub(c(p[17]));
+    const X = side.sub(Y.clone().multiplyScalar(side.dot(Y))).normalize();
+    const Z = new THREE.Vector3().crossVectors(X, Y);
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
+  }
+  const depthOf = (h, k, lim) => clamp((h.palm - 110) * k, -lim, lim * 1.6);
+
+  /* ---------- قسم الأشكال ---------- */
+  const SHAPES = { 1: { name: 'خط', color: 0x5ff2ff }, 2: { name: 'مستطيل', color: 0x5dff7a }, 3: { name: 'هرم', color: 0xffd84a }, 4: { name: 'مكعّب', color: 0xff8a3d }, 5: { name: 'مكعّب', color: 0xff8a3d } };
+  function shapeGeo(n) {
+    if (n === 1) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, -.5, 0, 0, .5, 0], 3)); return g; }
+    if (n === 2) return new THREE.EdgesGeometry(new THREE.BoxGeometry(.45, 1, .12));
+    if (n === 3) return new THREE.EdgesGeometry(new THREE.TetrahedronGeometry(.75));
+    return new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+  }
+  function buildShape(key) {
+    const g = new THREE.Group(), geo = shapeGeo(key === 5 ? 4 : key), color = SHAPES[key].color;
+    [[1, 1], [1.05, .45], [1.1, .25], [1.16, .12]].forEach(([s, o]) => {
+      const m = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: o }));
+      m.scale.setScalar(s); g.add(m);
+    });
+    return g;
+  }
+  const holder = new THREE.Group(); gShapes.add(holder);
+  let shape = null, shapeKey = 0, grow = 0, spin = 0;
+  const tgt = { x: 0, y: 0, z: 0, size: 150, rz: 0 }, cur = { x: 0, y: 0, z: 0, size: 150, rz: 0 };
+  function setShape(key) {
+    if (key === shapeKey) return;
+    if (shape) holder.remove(shape);
+    shape = key ? buildShape(key) : null;
+    if (shape) holder.add(shape);
+    shapeKey = key; grow = 0;
+  }
+
+  /* ---------- قسم الرسم (خرز مضيء) ---------- */
+  const MAXB = 6000;
+  const beads = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false }), MAXB);
+  beads.count = 0; beads.frustumCulled = false; gDraw.add(beads);
+  let beadN = 0, strokes = [], last = [null, null];
+  const _m = new THREE.Matrix4(), _c = new THREE.Color();
+  function addBead(p) {
+    if (beadN >= MAXB) return;
+    _m.makeScale(6, 6, 6).setPosition(p.x - W / 2, H / 2 - p.y, p.z);
+    beads.setMatrixAt(beadN, _m);
+    beads.setColorAt(beadN, _c.setHSL((beadN * .0025) % 1, .9, .6));
+    beadN++; beads.count = beadN;
+    beads.instanceMatrix.needsUpdate = true; if (beads.instanceColor) beads.instanceColor.needsUpdate = true;
+  }
+  function addLine(a, b) {
+    const n = Math.max(1, Math.floor(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 8));
+    for (let i = 1; i <= n; i++) { const t = i / n; addBead({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }); }
+  }
+  $('undo').onclick = () => { const s = strokes.pop(); beadN = s === undefined ? 0 : s; beads.count = beadN; };
+  $('clr-d').onclick = () => { beadN = 0; beads.count = 0; strokes = []; };
+
+  /* ---------- سحب الأجسام بالقرص (مشترك) ---------- */
+  const mkSt = () => ({ held: [null, null], off: [], gq: [], sc: [null, null] });
+  const geoSt = mkSt(), makeSt = mkSt();
+  const pinchPt = h => ({ x: (h.pts[4].x + h.pts[8].x) / 2, y: (h.pts[4].y + h.pts[8].y) / 2 });
+  function grabUpdate(st, recs) {
+    recs.forEach(r => r.held = false);
+    const pts = HD.map(pinchPt);
+    cursors = HD.map((h, i) => ({ x: pts[i].x, y: pts[i].y, on: h.pinchOn }));
+    for (let i = 0; i < 2; i++) {
+      const h = HD[i];
+      if (!h || !h.pinchOn) { if (st.held[i] && st.rel) st.rel(st.held[i]); st.held[i] = null; st.sc[i] = null; continue; }
+      const p = pts[i], pq = palmQuat(h);
+      if (!st.held[i]) {
+        let best = null, bd = 1e9;
+        recs.forEach(r => { if (st.held.includes(r)) return; const dd = r.dist ? r.dist(p) : Math.hypot(r.x - p.x, r.y - p.y) - r.r(); if (dd < 30 && dd < bd) { best = r; bd = dd; } });
+        if (best) { st.held[i] = best; st.off[i] = { x: best.x - p.x, y: best.y - p.y }; st.gq[i] = pq.clone().invert().multiply(best.q); st.sc[i] = null; }
+        else {
+          const A = st.held[1 - i];
+          if (A && HD[1 - i] && HD[1 - i].pinchOn) {
+            const dist = Math.hypot(p.x - pts[1 - i].x, p.y - pts[1 - i].y);
+            if (!st.sc[i]) st.sc[i] = { d0: Math.max(dist, 30), s0: A.s };
+            else A.s = clamp(st.sc[i].s0 * dist / st.sc[i].d0, A.minS, A.maxS);
+          } else st.sc[i] = null;
+        }
+      } else { const r = st.held[i]; r.x = p.x + st.off[i].x; r.y = p.y + st.off[i].y; r.q.copy(pq).multiply(st.gq[i]); }
+    }
+    st.held.forEach(r => { if (r) r.held = true; });
+  }
+  const _idle = new THREE.Quaternion().setFromEuler(new THREE.Euler(.004, .01, 0));
+  function follow(r) {
+    const m = r.mesh;
+    m.position.x += (r.x - W / 2 - m.position.x) * .35; m.position.y += (H / 2 - r.y - m.position.y) * .35;
+    m.quaternion.slerp(r.q, .3); m.scale.setScalar(m.scale.x + (r.s - m.scale.x) * .25);
+  }
+
+  /* ---------- قسم الأشكال الهندسية ---------- */
+  const geoRecs = [], GEO = {
+    cube: () => new THREE.BoxGeometry(1, 1, 1), sphere: () => new THREE.SphereGeometry(.55, 24, 16), cylinder: () => new THREE.CylinderGeometry(.45, .45, 1, 24),
+    cone: () => new THREE.ConeGeometry(.55, 1, 24), torus: () => new THREE.TorusGeometry(.4, .16, 14, 32), octa: () => new THREE.OctahedronGeometry(.7) };
+  let geoHue = 0;
+  function addGeo(type) {
+    if (geoRecs.length >= 14) gGeo.remove(geoRecs.shift().mesh);
+    const g = GEO[type](), col = new THREE.Color().setHSL((geoHue += .17) % 1, .75, .58);
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, roughness: .4, metalness: .15, flatShading: true }));
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .5 })));
+    const r = { mesh, x: W * (.25 + Math.random() * .5), y: H * (.28 + Math.random() * .34), s: 120, minS: 50, maxS: 420, held: false,
+      q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 3, Math.random() * 3, 0)) };
+    r.r = () => r.s * .6; mesh.position.set(r.x - W / 2, H / 2 - r.y, 0); mesh.scale.setScalar(.01); gGeo.add(mesh); geoRecs.push(r);
+  }
+  document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => addGeo(b.dataset.g));
+  $('geo-clr').onclick = () => { geoRecs.splice(0).forEach(r => gGeo.remove(r.mesh)); geoSt.held = [null, null]; };
+
+  /* ---------- قسم الابتكار (أشكال تتولد من حركة اليد) ---------- */
+  const LON = 48, LAT = 24, invGeo = new THREE.BufferGeometry(), idx = [];
+  const invPos = new Float32Array((LON + 1) * (LAT + 1) * 3), invCol = new Float32Array(invPos.length);
+  for (let i = 0; i < LON; i++) for (let j = 0; j < LAT; j++) { const a = i * (LAT + 1) + j, b = a + LAT + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  invGeo.setIndex(idx); invGeo.setAttribute('position', new THREE.BufferAttribute(invPos, 3)); invGeo.setAttribute('color', new THREE.BufferAttribute(invCol, 3));
+  const invGroup = new THREE.Group(), invSpin = new THREE.Group(), stamps = new THREE.Group();
+  const invMesh = new THREE.Mesh(invGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35, metalness: .25, side: THREE.DoubleSide }));
+  invMesh.add(new THREE.Mesh(invGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: .12 })));
+  invSpin.add(invMesh); invGroup.add(invSpin); invGroup.visible = false; gInv.add(invGroup, stamps);
+  const seed = { m2: 4, n2: 1.2, n3: 1.2, hue: .45 };
+  const inv = { m1: 6, n1: 1, n2: 1, n3: 1, tw: 0, amp: 0 }, invT = { ...inv }, invQ = new THREE.Quaternion(), invP = new THREE.Vector3();
+  let invS = 220, invSt = 220, invN = 1;
+  const ss = (a, m, n1, n2, n3) => { const r = Math.pow(Math.pow(Math.abs(Math.cos(m * a / 4)), n2) + Math.pow(Math.abs(Math.sin(m * a / 4)), n3), -1 / n1); return isFinite(r) ? Math.min(r, 6) : 1; };
+  function updateInv(t) {
+    const r1 = [], r2 = [];
+    for (let i = 0; i <= LON; i++) r1.push(ss(-Math.PI + 2 * Math.PI * i / LON, inv.m1, inv.n1, inv.n2, inv.n3));
+    for (let j = 0; j <= LAT; j++) r2.push(ss(-Math.PI / 2 + Math.PI * j / LAT, seed.m2, inv.n1, inv.n2, inv.n3));
+    let mx = .001, k = 0;
+    for (let i = 0; i <= LON; i++) {
+      const th = -Math.PI + 2 * Math.PI * i / LON;
+      for (let j = 0; j <= LAT; j++) {
+        const ph = -Math.PI / 2 + Math.PI * j / LAT, w = 1 + inv.amp * Math.sin(th * 7 + t * 6) * Math.sin(ph * 5);
+        const R1 = r1[i] * w, R2 = r2[j], x = R1 * Math.cos(th) * R2 * Math.cos(ph), y = R1 * Math.sin(th) * R2 * Math.cos(ph), z = R2 * Math.sin(ph);
+        const a = inv.tw * z, c = Math.cos(a), sn = Math.sin(a), x2 = x * c - y * sn, y2 = x * sn + y * c;
+        invPos[k] = x2; invPos[k + 1] = y2; invPos[k + 2] = z; mx = Math.max(mx, Math.hypot(x2, y2, z)); k += 3;
+      }
+    }
+    for (let q = 0; q < invPos.length; q += 3) {
+      invPos[q] /= mx * 2; invPos[q + 1] /= mx * 2; invPos[q + 2] /= mx * 2;
+      const L = Math.hypot(invPos[q], invPos[q + 1], invPos[q + 2]) * 2;
+      _c.setHSL((seed.hue + L * .35 + t * .03) % 1, .8, .5 + L * .12);
+      invCol[q] = _c.r; invCol[q + 1] = _c.g; invCol[q + 2] = _c.b;
+    }
+    invGeo.attributes.position.needsUpdate = true; invGeo.attributes.color.needsUpdate = true; invGeo.computeVertexNormals();
+  }
+  $('inv-new').onclick = () => { seed.m2 = 2 + 2 * Math.floor(Math.random() * 5); seed.n2 = .4 + Math.random() * 3; seed.n3 = .4 + Math.random() * 3; seed.hue = Math.random(); invN++; };
+  $('inv-stamp').onclick = () => {
+    if (!invGroup.visible) return;
+    if (stamps.children.length >= 10) stamps.remove(stamps.children[0]);
+    invMesh.updateWorldMatrix(true, false);
+    const m = new THREE.Mesh(invGeo.clone(), invMesh.material.clone()); m.applyMatrix4(invMesh.matrixWorld); stamps.add(m);
+  };
+  $('inv-clr').onclick = () => { while (stamps.children.length) stamps.remove(stamps.children[0]); };
+
+  /* ---------- قسم الورشة (اصنع ثم حرّك) ---------- */
+  const PG = 48, COLS = ['#7dffb2', '#ff7a9a', '#ffd84a', '#5ff2ff', '#b69bff', '#ffffff'];
+  const PARTS = { cube: () => new THREE.BoxGeometry(46, 46, 46), sphere: () => new THREE.SphereGeometry(25, 20, 14), cylinder: () => new THREE.CylinderGeometry(20, 20, 46, 20), cone: () => new THREE.ConeGeometry(25, 46, 20) };
+  let part = 'cube', pcol = COLS[0], mkSub = 'build', lastPart = 0;
+  const makeRec = { mesh: gMake, x: W / 2, y: H / 2, s: 1, q: new THREE.Quaternion(), minS: .4, maxS: 4, held: false, r: () => 1e9 };
+  function addPart(p, z) {
+    gMake.updateMatrixWorld(true);
+    const l = gMake.worldToLocal(new THREE.Vector3(p.x - W / 2, H / 2 - p.y, z));
+    l.set(Math.round(l.x / PG) * PG, Math.round(l.y / PG) * PG, Math.round(l.z / PG) * PG);
+    const key = part + pcol + l.x + ',' + l.y + ',' + l.z;
+    if (gMake.children.length >= 250 || gMake.children.some(c => c.userData.key === key)) return;
+    const g = PARTS[part](), m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: pcol, roughness: .4, metalness: .1, flatShading: part !== 'sphere' }));
+    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .35 })));
+    m.position.copy(l); m.userData = { key, pop: 0 }; m.scale.setScalar(.1); gMake.add(m);
+  }
+  const pick = (sel, attr, fn) => document.querySelectorAll(sel).forEach(b => b.onclick = () => { fn(b.dataset[attr]); document.querySelectorAll(sel).forEach(x => x.classList.toggle('sel', x === b)); });
+  pick('[data-sub]', 'sub', v => mkSub = v); pick('[data-p]', 'p', v => part = v);
+  COLS.forEach((c, i) => { const b = document.createElement('button'); b.className = 'dot' + (i ? '' : ' sel'); b.style.background = c; b.setAttribute('aria-label', 'لون');
+    b.onclick = () => { pcol = c; document.querySelectorAll('.dot').forEach(x => x.classList.toggle('sel', x === b)); }; $('dots').appendChild(b); });
+  $('mk-clr').onclick = () => { while (gMake.children.length) gMake.remove(gMake.children[0]); };
+
+  /* ---------- قسم التركيب (ألصق المجسمات ببعضها) ---------- */
+  const asmRecs = [], asmSt = mkSt(), _v = new THREE.Vector3();
+  let asmMode = 'join', asmPrev = [], asmHue = .05;
+  const asmPieces = () => asmRecs.reduce((n, r) => n + r.mesh.children.length, 0);
+  function mkAsm(x, y, s) {
+    const g = new THREE.Group(); g.position.set(x - W / 2, H / 2 - y, 0); g.scale.setScalar(s);
+    const r = { mesh: g, x, y, s, minS: 50, maxS: 400, held: false, q: new THREE.Quaternion() };
+    r.dist = p => { let m = 1e9; g.children.forEach(c => { c.getWorldPosition(_v); m = Math.min(m, Math.hypot(_v.x + W / 2 - p.x, H / 2 - _v.y - p.y) - .55 * r.s); }); return m; };
+    return r;
+  }
+  function addAsm(type) {
+    if (asmPieces() >= 30) return;
+    if (type === 'invent') updateInv(performance.now() / 1000);
+    const g = type === 'invent' ? invGeo.clone() : GEO[type]();
+    const m = new THREE.Mesh(g, type === 'invent' ? invMesh.material.clone()
+      : new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL((asmHue += .17) % 1, .75, .58), roughness: .4, metalness: .15, flatShading: true }));
+    if (type !== 'invent') m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .5 })));
+    const r = mkAsm(W * (.2 + Math.random() * .6), H * (.28 + Math.random() * .34), 110);
+    r.mesh.add(m); r.mesh.scale.setScalar(.01); gAsm.add(r.mesh); asmRecs.push(r);
+  }
+  // عند إفلات مجسم قرب آخر: يلتصق به وجهاً لوجه ويصيران مجسماً واحداً
+  function asmRelease(A) {
+    if (asmMode !== 'join' || asmRecs.indexOf(A) < 0) return;
+    const va = new THREE.Vector3(), vb = new THREE.Vector3();
+    let B = null, bd = 1e9, pa0 = null, pb0 = null;
+    asmRecs.forEach(R => { if (R === A) return;
+      A.mesh.children.forEach(pa => R.mesh.children.forEach(pb => {
+        pa.getWorldPosition(va); pb.getWorldPosition(vb);
+        const dd = va.distanceTo(vb); if (dd < bd) { bd = dd; B = R; pa0 = pa; pb0 = pb; } })); });
+    if (!B || bd > (A.s + B.s) * .85) return;
+    A.mesh.quaternion.copy(B.mesh.quaternion); A.mesh.scale.copy(B.mesh.scale); A.s = B.s;
+    const off = B.mesh.worldToLocal(A.mesh.position.clone()), la = pa0.position, lb = pb0.position;
+    const v = off.clone().add(la).sub(lb), ax = Math.abs(v.x) > Math.abs(v.y) ? (Math.abs(v.x) > Math.abs(v.z) ? 'x' : 'z') : (Math.abs(v.y) > Math.abs(v.z) ? 'y' : 'z');
+    const sn = new THREE.Vector3(); sn[ax] = Math.sign(v[ax]) || 1;
+    const o2 = lb.clone().add(sn).sub(la);
+    A.mesh.children.slice().forEach(c => { c.position.add(o2); B.mesh.add(c); });
+    gAsm.remove(A.mesh); asmRecs.splice(asmRecs.indexOf(A), 1);
+  }
+  // وضع «فكّ»: اقرص قطعة داخل مجسم مركّب لتسحبها منه
+  function asmDetach(p) {
+    let best = null, bd = 1e9, bA = null;
+    asmRecs.forEach(A => { if (A.mesh.children.length < 2) return;
+      A.mesh.children.forEach(c => { c.getWorldPosition(_v); const dd = Math.hypot(_v.x + W / 2 - p.x, H / 2 - _v.y - p.y); if (dd < bd) { bd = dd; best = c; bA = A; } }); });
+    if (!best || bd > bA.s * .9) return;
+    best.getWorldPosition(_v);
+    const nr = mkAsm(_v.x + W / 2, H / 2 - _v.y, bA.s);
+    nr.mesh.quaternion.copy(bA.mesh.quaternion); nr.mesh.scale.copy(bA.mesh.scale); nr.q.copy(bA.mesh.quaternion);
+    gAsm.add(nr.mesh); nr.mesh.updateMatrixWorld(true); nr.mesh.attach(best); best.position.set(0, 0, 0); asmRecs.push(nr);
+  }
+  function applyAsm() {
+    const now = HD.map(h => h.pinchOn);
+    if (asmMode === 'split') HD.forEach((h, i) => { if (h.pinchOn && !asmPrev[i] && !asmSt.held[i]) asmDetach(pinchPt(h)); });
+    asmPrev = now;
+    grabUpdate(asmSt, asmRecs);
+    const big = asmRecs.filter(r => r.mesh.children.length > 1).length;
+    return asmMode === 'join' ? 'تركيب: أمسك قطعة وقرّبها من أخرى ثم أفلتها لتلتصق · مجسمات مركّبة: <b>' + big + '</b>'
+      : 'فكّ: اقرص قطعة داخل مجسم مركّب لتسحبها منه';
+  }
+  asmSt.rel = asmRelease;
+  document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => addAsm(b.dataset.a));
+  pick('[data-am]', 'am', v => asmMode = v);
+  $('asm-clr').onclick = () => { asmRecs.splice(0).forEach(r => gAsm.remove(r.mesh)); asmSt.held = [null, null]; };
+
+  /* ---------- قسم التحكم (مجسم يتبع الكف) ---------- */
+  const model = new THREE.Group(); model.visible = false; gModel.add(model);
+  let mSolid = null, mWire = null;
+  const tPos = new THREE.Vector3(), tQ = new THREE.Quaternion(); let tSize = 200;
+  function modelGeo(n) {
+    return n === 'sphere' ? new THREE.IcosahedronGeometry(.6, 1) : n === 'torus' ? new THREE.TorusGeometry(.5, .18, 16, 40)
+      : n === 'knot' ? new THREE.TorusKnotGeometry(.4, .14, 100, 12) : n === 'pyramid' ? new THREE.ConeGeometry(.65, 1, 4) : new THREE.BoxGeometry(1, 1, 1);
+  }
+  function setModel(n) {
+    if (mSolid) { model.remove(mSolid, mWire); mSolid.geometry.dispose(); }
+    const g = modelGeo(n);
+    mSolid = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x7dffb2, roughness: .35, metalness: .15, flatShading: true }));
+    mWire = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: .18 }));
+    mWire.scale.setScalar(1.003); model.add(mSolid, mWire);
+    S.model = n; save();
+    document.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('sel', b.dataset.m === n));
+  }
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => setModel(b.dataset.m));
+
+  /* ---------- الأقسام والتنقل ---------- */
+  let cursors = [];
+  let homeOn = true;
+  const SECS = [
+    { id: 'asm', t: 'التركيب', n: 'التركيب', d: 'ركّب المجسمات معاً في مجسم واحد', c: '#ff9bd1', i: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>' },
+    { id: 'geo', t: 'الأشكال الهندسية', n: 'هندسة', d: 'امسك الأشكال وحرّكها ولفّها وكبّرها', c: '#ffd84a', i: '<circle cx="7.5" cy="7.5" r="4"/><path d="M14 11l4-7 4 7z"/><rect x="3.5" y="14" width="7" height="7"/>' },
+    { id: 'invent', t: 'ابتكار', n: 'ابتكار', d: 'أشكال جديدة تتغير مع حركة يدك', c: '#b69bff', i: '<path d="M12 3l2.2 6.3L21 12l-6.8 2.7L12 21l-2.2-6.3L3 12l6.8-2.7z"/>' },
+    { id: 'make', t: 'الورشة', n: 'الورشة', d: 'اصنع مجسماً بيدك ثم حرّكه', c: '#7dffb2', i: '<rect x="3" y="13" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/><rect x="8" y="4" width="8" height="8"/>' },
+    { id: 'shapes', t: 'الأشكال', n: 'الأشكال', d: 'غيّر عدد الأصابع لتتغير الأشكال', c: '#5ff2ff', i: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5"/>' },
+    { id: 'draw', t: 'الرسم', n: 'الرسم', d: 'ارسم في الهواء بخطوط مضيئة', c: '#ff7a9a', i: '<path d="M4 20l4-1 11-11-3-3L5 16z M14 7l3 3"/>' },
+    { id: 'control', t: 'التحكم', n: 'التحكم', d: 'مجسم يدور ويتحرك مع كفّك', c: '#ff8a3d', i: '<path d="M20 12a8 8 0 1 1-3-6.2 M20 4v5h-5"/>' },
+    { id: 'analysis', t: 'التحليل', n: 'التحليل', d: 'قياسات دقيقة لأصابعك وحركتها', c: '#a8c7ff', i: '<path d="M4 20V11 M10 20V4 M16 20v-7 M22 20H2"/>' }];
+  const svg = p => '<svg viewBox="0 0 24 24">' + p + '</svg>';
+  $('cards').innerHTML = SECS.map(s => '<button class="card" data-open="' + s.id + '"><span class="ic" style="color:' + s.c + '">' + svg(s.i) + '</span><b>' + s.t + '</b><small>' + s.d + '</small></button>').join('');
+  $('nav').innerHTML = '<button data-home>' + svg('<path d="M3 11l9-8 9 8 M5 10v10h14V10 M10 20v-6h4v6"/>') + 'الرئيسية</button>' + SECS.map(s => '<button data-mode="' + s.id + '">' + svg(s.i) + s.n + '</button>').join('');
+  const showGroups = () => { gShapes.visible = S.mode === 'shapes'; gDraw.visible = S.mode === 'draw'; gGeo.visible = S.mode === 'geo'; gAsm.visible = S.mode === 'asm'; gInv.visible = S.mode === 'invent'; gMake.visible = S.mode === 'make'; gModel.visible = S.mode === 'control'; };
+  function resetModeState() {
+    setShape(0); model.visible = false; invGroup.visible = false; last = [null, null]; cursors = [];
+    geoSt.held = [null, null]; makeSt.held = [null, null]; asmSt.held = [null, null]; asmPrev = []; asmRecs.forEach(r => r.held = false); geoRecs.forEach(r => r.held = false); makeRec.held = false;
+  }
+  function setMode(m) {
+    S.mode = m; save(); resetModeState();
+    document.querySelectorAll('#nav [data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+    SECS.forEach(s => $('t-' + s.id).classList.toggle('on', s.id === m));
+    showGroups(); statusEl.textContent = 'أظهر يدك للكاميرا';
+    if (m === 'analysis') renderAnalysis(true);
+    if (m === 'geo' && !geoRecs.length) ['cube', 'sphere', 'cone', 'torus'].forEach(t => addGeo(t));
+    if (m === 'asm' && !asmRecs.length) ['cube', 'cylinder', 'sphere', 'cone'].forEach(t => addAsm(t));
+    const on = document.querySelector('#nav .on'); if (on && on.scrollIntoView) on.scrollIntoView({ inline: 'center', block: 'nearest' });
+    drawSkel();
+  }
+  function showHome() { homeOn = true; $('home').classList.add('on'); }
+  document.querySelectorAll('#nav [data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+  document.querySelector('#nav [data-home]').onclick = showHome;
+  document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openSection(b.dataset.open));
+
+  /* ---------- معالجة نتائج التتبّع ---------- */
+  let HD = [], sm = [], smw = [], pinchS = [false, false], cnt = [], prevC = [], prevSp = [], lastT = performance.now(), fpsT = lastT, frames = 0, fps = 0;
+
+  function onResults(res) {
+    const now = performance.now(), dt = Math.max(1, now - lastT); lastT = now;
+    frames++; if (now - fpsT > 1000) { fps = frames; frames = 0; fpsT = now; }
+    const L = res.multiHandLandmarks || [], WL = res.multiHandWorldLandmarks || [], HN = res.multiHandedness || [];
+    const arr = L.map((lm, i) => ({ lm, wl: WL[i], hn: HN[i] })).sort((a, b) => a.lm[0].x - b.lm[0].x);
+    sm.length = smw.length = Math.min(sm.length, arr.length);
+    const a0 = .8 - S.smooth / 100 * .65;
+
+    HD = arr.map((h, i) => {
+      const lm = sm[i] = smoothLm(sm[i], h.lm, a0, true);
+      const wl = h.wl ? (smw[i] = smoothLm(smw[i], h.wl, .5, false)) : null;
+      const pts = lm.map(toScreen), palm = d(pts[0], pts[9]) || 1;
+      const fs = fingerStats(wl || lm);
+      const st = cnt[i] || (cnt[i] = { c: -1, k: 0, s: 0 });
+      if (st.c === fs.n) st.k++; else { st.c = fs.n; st.k = 0; }
+      if (st.k >= 3) st.s = fs.n;
+      const ratio = d(pts[4], pts[8]) / palm;
+      if (!pinchS[i] && ratio < .25) pinchS[i] = true; else if (pinchS[i] && ratio > .4) pinchS[i] = false;
+      const sp = prevC[i] ? d(prevC[i], pts[9]) / dt * 1000 : 0; prevC[i] = pts[9];
+      const speed = prevSp[i] = (prevSp[i] || 0) * .7 + sp * .3;
+      let label = h.hn ? h.hn.label : 'Right';
+      if (S.facing === 'user') label = label === 'Right' ? 'Left' : 'Right';
+      return { lm, wl: wl || lm, hasWorld: !!wl, pts, palm, n: st.s, bends: fs.bends, pinch: ratio, pinchOn: pinchS[i], speed, label, score: h.hn ? h.hn.score : 0 };
+    });
+
+    if (!HD.length) {
+      resetModeState(); statusEl.textContent = 'أظهر يدك للكاميرا';
+      if (S.mode === 'analysis') renderAnalysis();
+      drawSkel(); return;
+    }
+    const msg = ({ shapes: applyShapes, draw: applyDraw, asm: applyAsm, geo: applyGeo, invent: applyInvent, make: applyMake, control: applyControl, analysis: applyAnalysis })[S.mode]();
+    if (msg) statusEl.innerHTML = msg;
+    drawSkel();
+  }
+
+  function applyShapes() {
+    let main = HD[0], ctrl = null;
+    if (HD.length > 1) { main = HD[0].n >= HD[1].n ? HD[0] : HD[1]; ctrl = main === HD[0] ? HD[1] : HD[0]; }
+    if (main.n < 1) { setShape(0); return 'ارفع إصبعاً أو أكثر'; }
+    const n = Math.min(5, main.n); setShape(n);
+    const p = main.pts, top = { x: (p[8].x + p[12].x) / 2, y: (p[8].y + p[12].y) / 2 }, pm = p[9];
+    const ux = top.x - pm.x, uy = top.y - pm.y, len = Math.hypot(ux, uy) || 1, off = main.palm * 1.5;
+    tgt.x = top.x + ux / len * off; tgt.y = top.y + uy / len * off; tgt.z = depthOf(main, 1.6, 250);
+    tgt.rz = -Math.atan2(ux, -uy);
+    const k = ctrl ? clamp((ctrl.pinch - .15) / 1.0, 0, 1) : .5;
+    tgt.size = Math.min(W, H) * (.14 + k * .5);
+    return 'الشكل: <b>' + SHAPES[n].name + '</b> · الأصابع: ' + main.n + (ctrl ? ' · الحجم: ' + Math.round(k * 100) + '%' : '');
+  }
+
+  function applyDraw() {
+    cursors = [];
+    HD.forEach((h, i) => {
+      if (i > 1) return;
+      const p = { x: (h.pts[4].x + h.pts[8].x) / 2, y: (h.pts[4].y + h.pts[8].y) / 2, z: depthOf(h, 1.4, 250) };
+      cursors.push({ x: p.x, y: p.y, on: h.pinchOn });
+      if (h.pinchOn) {
+        if (!last[i]) { strokes.push(beadN); addBead(p); } else addLine(last[i], p);
+        last[i] = p;
+      } else last[i] = null;
+    });
+    return 'ارسم: اضغط الإبهام على السبابة وحرّك يدك · القرب من الكاميرا = أقرب في العمق';
+  }
+
+  function applyGeo() { grabUpdate(geoSt, geoRecs); return 'اقرص شكلاً بالإبهام والسبابة وحرّكه · لفّ يدك ليدور · اقرص باليد الثانية لتكبيره'; }
+
+  function applyInvent() {
+    const h = HD.length > 1 && HD[1].palm > HD[0].palm ? HD[1] : HD[0], o = HD.length > 1 ? (h === HD[0] ? HD[1] : HD[0]) : null;
+    const k = clamp((h.pinch - .15) / 1.0, 0, 1), q = palmQuat(h), e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
+    invGroup.visible = true;
+    invT.m1 = 2 + h.n * 2; invT.n1 = .25 + k * 2.2;
+    invT.n2 = clamp(seed.n2 + e.z * .8, .3, 8); invT.n3 = clamp(seed.n3 - e.z * .8, .3, 8);
+    invT.tw = (h.pts[9].x / W - .5) * 5; invT.amp = clamp(h.speed / 1800, 0, .45);
+    invP.set(h.pts[9].x - W / 2, H / 2 - h.pts[9].y, depthOf(h, 1.4, 200)); invQ.copy(q);
+    invSt = o ? 120 + clamp((o.pinch - .15) / 1, 0, 1) * 260 : 220;
+    return 'شكل مبتكر رقم <b>' + invN + '</b> · أصابع: ' + h.n + ' · انحناء: ' + Math.round(k * 100) + '%';
+  }
+
+  function applyMake() {
+    if (mkSub === 'move') { grabUpdate(makeSt, [makeRec]); return 'تحريك: اقرص لتمسك مجسمك وحرّكه ولفّ يدك · اقرص باليد الثانية لتكبيره'; }
+    cursors = []; const now = performance.now();
+    HD.forEach(h => {
+      const p = pinchPt(h); cursors.push({ x: p.x, y: p.y, on: h.pinchOn });
+      if (h.pinchOn && now - lastPart > 150) { addPart(p, depthOf(h, 1, 150)); lastPart = now; }
+    });
+    return 'بناء: اقرص لوضع قطعة · القطع: <b>' + gMake.children.length + '</b> · ثم اضغط «تحريك»';
+  }
+
+  function applyControl() {
+    const h = HD.length > 1 && HD[1].palm > HD[0].palm ? HD[1] : HD[0];
+    model.visible = true;
+    tPos.set(h.pts[9].x - W / 2, H / 2 - h.pts[9].y, depthOf(h, 1.6, 250));
+    tQ.copy(palmQuat(h));
+    tSize = 110 + clamp((h.pinch - .2) / 1.0, 0, 1) * 230;
+    return 'حرّك كفّك ولفّه · افتح الإبهام والسبابة أو قرّبهما لتكبير المجسم';
+  }
+
+  let lastRender = 0;
+  function applyAnalysis() { renderAnalysis(); return 'تحليل مباشر · ' + HD.length + (HD.length > 1 ? ' يدان' : ' يد'); }
+  function renderAnalysis(force) {
+    const now = performance.now(); if (!force && now - lastRender < 140) return; lastRender = now;
+    const box = $('ana');
+    if (!HD.length) { box.innerHTML = '<p class="dim">أظهر يدك للكاميرا لبدء التحليل</p>'; return; }
+    box.innerHTML = HD.map(h => {
+      const rows = h.bends.map((b, i) => '<div class="row"><span>' + FN[i] + '</span><i class="bar"><u style="width:' + Math.min(100, Math.round(b / 85 * 100)) + '%"></u></i><em>' + Math.round(b) + '°</em></div>').join('');
+      const e = new THREE.Euler().setFromQuaternion(palmQuat(h), 'YXZ'), dg = r => Math.round(r * 57.3);
+      const cm = h.hasWorld ? (d3(h.wl[4], h.wl[8]) * 100).toFixed(1) + ' سم' : '—';
+      return '<div class="hand"><b>اليد ' + (h.label === 'Right' ? 'اليمنى' : 'اليسرى') + '</b> <small>ثقة ' + Math.round(h.score * 100) + '%</small>' + rows +
+        '<p>الإبهام والسبابة: ' + cm + ' · السرعة: ' + Math.round(h.speed) + ' بكسل/ث</p>' +
+        '<p>ميل: ' + dg(e.x) + '° · دوران: ' + dg(e.y) + '° · لفّ: ' + dg(e.z) + '°</p></div>';
+    }).join('') + '<p class="dim">السرعة: ' + fps + ' إطار/ث · الزاوية الأكبر = إصبع أكثر انثناءً</p>';
+  }
+
+  /* ---------- رسم الهيكل والمؤشرات ---------- */
+  function drawSkel() {
+    sctx.setTransform(DPR, 0, 0, DPR, 0, 0); sctx.clearRect(0, 0, W, H);
+    const an = S.mode === 'analysis';
+    if (S.skeleton || an) HD.forEach(h => {
+      const p = h.pts; sctx.lineWidth = 2.2; sctx.lineCap = 'round';
+      sctx.strokeStyle = 'rgba(255,255,255,.5)'; sctx.beginPath();
+      [[0,1],[0,5],[5,9],[9,13],[13,17],[0,17]].forEach(([a, b]) => { sctx.moveTo(p[a].x, p[a].y); sctx.lineTo(p[b].x, p[b].y); });
+      sctx.stroke();
+      FING.forEach((f, i) => {
+        const col = an ? FCOL[i] : 'rgba(255,255,255,.85)';
+        sctx.strokeStyle = sctx.fillStyle = col; sctx.beginPath(); sctx.moveTo(p[f[0]].x, p[f[0]].y);
+        for (let j = 1; j < 4; j++) sctx.lineTo(p[f[j]].x, p[f[j]].y);
+        sctx.stroke();
+        f.forEach((k, j) => { sctx.beginPath(); sctx.arc(p[k].x, p[k].y, j === 3 ? 4.5 : 3, 0, 7); sctx.fill(); });
+      });
+    });
+    cursors.forEach(c => { sctx.strokeStyle = c.on ? '#7dffb2' : 'rgba(255,255,255,.85)'; sctx.lineWidth = 2.5; sctx.beginPath(); sctx.arc(c.x, c.y, c.on ? 9 : 14, 0, 7); sctx.stroke(); });
+  }
+
+  /* ---------- حلقة العرض ---------- */
+  function frame() {
+    requestAnimationFrame(frame);
+    spin += .018;
+    if (S.mode === 'shapes' && shape) {
+      const f = .22;
+      cur.x += (tgt.x - cur.x) * f; cur.y += (tgt.y - cur.y) * f; cur.z += (tgt.z - cur.z) * f;
+      cur.size += (tgt.size - cur.size) * f; cur.rz += (tgt.rz - cur.rz) * f;
+      grow = Math.min(1, grow + .08); const e = 1 - Math.pow(1 - grow, 3);
+      holder.position.set(cur.x - W / 2, H / 2 - cur.y, cur.z);
+      holder.scale.setScalar(Math.max(cur.size, 1) * e);
+      shape.rotation.set(shapeKey === 1 ? 0 : spin * .7, shapeKey === 1 ? 0 : spin, -cur.rz);
+    }
+    if (S.mode === 'control' && model.visible) {
+      model.position.lerp(tPos, .3); model.quaternion.slerp(tQ, .25);
+      model.scale.setScalar(model.scale.x + (tSize - model.scale.x) * .2);
+    }
+    if (S.mode === 'asm') asmRecs.forEach(follow);
+    if (S.mode === 'geo') geoRecs.forEach(r => { if (!r.held) r.q.multiply(_idle); follow(r); });
+    if (S.mode === 'make') {
+      follow(makeRec);
+      gMake.children.forEach(m => { if (m.userData.pop < 1) { m.userData.pop = Math.min(1, m.userData.pop + .12); const t = m.userData.pop - 1; m.scale.setScalar(Math.max(.01, 1 + 2.7 * t * t * t + 1.7 * t * t)); } });
+    }
+    if (S.mode === 'invent' && invGroup.visible) {
+      for (const key of ['m1', 'n1', 'n2', 'n3', 'tw', 'amp']) inv[key] += (invT[key] - inv[key]) * .18;
+      invGroup.position.lerp(invP, .3); invGroup.quaternion.slerp(invQ, .2); invSpin.rotation.y += .012;
+      invS += (invSt - invS) * .2; invGroup.scale.setScalar(invS); updateInv(performance.now() / 1000);
+    }
+    renderer.render(scene, cam3);
+  }
+  frame();
+
+  /* ---------- الكاميرا ---------- */
+  async function startCamera() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: S.facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    video.srcObject = stream; video.classList.toggle('mirror', S.facing === 'user'); await video.play();
+  }
+  function loop() {
+    if (running) return; running = true;
+    const tick = async () => {
+      if (!homeOn && video.readyState >= 2 && video.videoWidth) { try { await hands.send({ image: video }); } catch (e) {} }
+      requestAnimationFrame(tick);
+    };
+    tick();
+  }
+  const applyOpts = () => hands && hands.setOptions({ maxNumHands: 2, modelComplexity: S.hi ? 1 : 0, minDetectionConfidence: .65, minTrackingConfidence: .6 });
+
+  async function initCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('insecure');
+    await startCamera();
+    hands = new Hands({ locateFile: f => 'mp/' + f });
+    applyOpts(); hands.onResults(onResults); loop();
+  }
+  async function openSection(id) {
+    const err = $('herr'); err.textContent = '';
+    if (!hands) {
+      err.textContent = 'جاري تشغيل الكاميرا وتحميل التتبّع…';
+      try { await initCamera(); } catch (e) {
+        hands = null;
+        err.textContent = e.message === 'insecure' ? 'الكاميرا لا تعمل إلا على رابط آمن (https). افتح التطبيق من رابط GitHub Pages.'
+          : e.name === 'NotAllowedError' ? 'لم يتم السماح بالكاميرا. اسمح للموقع باستخدامها من إعدادات المتصفح ثم أعد المحاولة.'
+          : 'تعذّر التشغيل: ' + (e.message || e.name);
+        return;
+      }
+      err.textContent = '';
+    }
+    homeOn = false; $('home').classList.remove('on'); setMode(id);
+  }
+
+  /* ---------- الإعدادات ---------- */
+  const syncSet = () => { $('sw-skel').classList.toggle('on', S.skeleton); $('sw-hi').classList.toggle('on', S.hi); $('smooth').value = S.smooth; };
+  $('gear').onclick = () => { syncSet(); $('sheet').classList.add('on'); };
+  $('close').onclick = () => $('sheet').classList.remove('on');
+  $('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').classList.remove('on'); };
+  $('sw-skel').onclick = () => { S.skeleton = !S.skeleton; save(); syncSet(); drawSkel(); };
+  $('sw-hi').onclick = () => { S.hi = !S.hi; save(); syncSet(); applyOpts(); };
+  $('smooth').oninput = e => { S.smooth = +e.target.value; save(); };
+  $('flip').onclick = async () => {
+    S.facing = S.facing === 'user' ? 'environment' : 'user'; save();
+    try { await startCamera(); } catch (e) { S.facing = S.facing === 'user' ? 'environment' : 'user'; }
+    $('sheet').classList.remove('on');
+  };
+
+  if (!SECS.some(s => s.id === S.mode)) S.mode = 'shapes';
+  setModel(S.model); showGroups();
+  $('gear2').innerHTML = $('gear').innerHTML; $('gear2').onclick = $('gear').onclick;
+  window.__back = () => { if (!homeOn) { showHome(); return true; } return false; };
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && hands && stream && stream.getVideoTracks().every(t => t.readyState === 'ended')) startCamera().catch(() => {});
+  });
+})();
+</script>
+</body>
+</html>
