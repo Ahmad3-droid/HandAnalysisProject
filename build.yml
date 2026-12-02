@@ -1,56 +1,60 @@
 name: build-apk
+
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+
 permissions:
-  contents: write
+  contents: read
+
 jobs:
   apk:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout project
+        uses: actions/checkout@v4
 
-      - name: Unpack project
-        run: unzip -q project.zip -d src
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
 
-      - name: Bundle MediaPipe and three.js inside the app
-        working-directory: src
-        run: |
-          mkdir -p app/src/main/assets/mp
-          npm pack @mediapipe/hands@0.4.1675469240
-          tar -xzf mediapipe-hands-*.tgz
-          cp -r package/* app/src/main/assets/mp/
-          rm -rf package
-          npm pack three@0.128.0
-          tar -xzf three-0.128.0.tgz
-          cp package/build/three.min.js app/src/main/assets/three.min.js
-          rm -rf package
-          ls -la app/src/main/assets app/src/main/assets/mp
-
-      - uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
+      - name: Prepare MediaPipe and Three.js
+        run: |
+          mkdir -p app/src/main/assets/mp
+
+          cd "$RUNNER_TEMP"
+
+          tarball=$(npm pack @mediapipe/hands@0.4.1675469240 --silent)
+          mkdir mediapipe
+          tar -xzf "$tarball" -C mediapipe
+          cp -R mediapipe/package/. "$GITHUB_WORKSPACE/app/src/main/assets/mp/"
+
+          tarball=$(npm pack three@0.128.0 --silent)
+          mkdir threejs
+          tar -xzf "$tarball" -C threejs
+          cp threejs/package/build/three.min.js "$GITHUB_WORKSPACE/app/src/main/assets/three.min.js"
+
       - name: Build APK
-        working-directory: src
         run: gradle assembleDebug --no-daemon
 
-      - name: Collect APK
-        run: cp src/app/build/outputs/apk/debug/app-debug.apk hand-workshop.apk
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: hand-workshop-apk
-          path: hand-workshop.apk
-
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ github.run_number }}
-          name: ورشة اليد v${{ github.run_number }}
-          files: hand-workshop.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
