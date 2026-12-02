@@ -30,27 +30,31 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
 
       - name: Prepare MediaPipe and Three.js
+        shell: bash
         run: |
+          set -e
           mkdir -p app/src/main/assets/mp
 
           cd "$RUNNER_TEMP"
+          rm -rf mediapipe threejs
 
           tarball=$(npm pack @mediapipe/hands@0.4.1675469240 --silent)
-          mkdir mediapipe
+          mkdir -p mediapipe
           tar -xzf "$tarball" -C mediapipe
           cp -R mediapipe/package/. "$GITHUB_WORKSPACE/app/src/main/assets/mp/"
 
           tarball=$(npm pack three@0.128.0 --silent)
-          mkdir threejs
+          mkdir -p threejs
           tar -xzf "$tarball" -C threejs
           cp threejs/package/build/three.min.js "$GITHUB_WORKSPACE/app/src/main/assets/three.min.js"
 
       - name: Build APK
-        run: gradle assembleDebug --no-daemon
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -58,3 +62,4 @@ jobs:
           name: hand-workshop-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          
