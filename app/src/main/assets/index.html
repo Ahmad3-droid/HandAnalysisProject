@@ -12,9 +12,12 @@
   html, body { height:100%; background:var(--bg); color:var(--ink); overflow:hidden; overscroll-behavior:none;
     font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif; }
   #stage { position:fixed; inset:0; }
-  video, canvas { position:absolute; inset:0; width:100%; height:100%; }
-  video { object-fit:cover; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; }
+  video { position:fixed; left:0; top:0; width:2px; height:2px; opacity:0; pointer-events:none; object-fit:cover; }
   video.mirror { transform:scaleX(-1); }
+  #cam.pip { width:84px; height:112px; opacity:1; left:10px; top:auto; bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px) + 10px); z-index:3; border-radius:14px; border:1.5px solid rgba(255,255,255,.6); }
+  body.dual #tools { bottom:calc(var(--nav) + env(safe-area-inset-bottom,0px) + 134px); }
+  #toast { position:fixed; left:12px; right:12px; top:64px; z-index:11; display:none; text-align:center; background:rgba(13,15,18,.85); }
   button { font:inherit; color:inherit; cursor:pointer; border:0; background:none; }
   button:focus-visible { outline:3px solid #fff; outline-offset:2px; }
   svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
@@ -82,12 +85,13 @@
 <body>
 
 <div id="home" class="on">
-  <header><img src="icon-192.png" alt=""><div><h1>ورشة اليد</h1><p>اليد اليمنى للأجسام · اليد اليسرى للحجم</p></div><button id="gear2" aria-label="الإعدادات"></button></header>
+  <header><img src="icon-192.png" alt=""><div><h1>ورشة اليد</h1><p>العالم من الكاميرا الخلفية · يدك من الأمامية · اليمنى للتحكم واليسرى للحجم</p></div><button id="gear2" aria-label="الإعدادات"></button></header>
   <div id="cards"></div>
   <div id="herr" role="alert"></div>
 </div>
 
 <div id="stage">
+  <video id="wcam" playsinline muted disablepictureinpicture></video>
   <video id="cam" playsinline muted disablepictureinpicture></video>
   <canvas id="skel"></canvas>
   <canvas id="gl"></canvas>
@@ -125,10 +129,16 @@
     <button class="chipbtn" data-m="cube">مكعّب</button><button class="chipbtn" data-m="sphere">كرة</button><button class="chipbtn" data-m="torus">حلقة</button>
     <button class="chipbtn" data-m="knot">عقدة</button><button class="chipbtn" data-m="pyramid">هرم</button>
   </div>
+  <div class="tool" id="t-spell">
+    <button class="chipbtn sel" data-sp="auto">تلقائي</button><button class="chipbtn" data-sp="fire">نار</button><button class="chipbtn" data-sp="bolt">برق</button><button class="chipbtn" data-sp="water">ماء</button>
+    <button class="chipbtn" data-sp="wind">رياح</button><button class="chipbtn" data-sp="split">انقسام</button><button class="chipbtn" data-sp="ice">جليد</button><button class="chipbtn" data-sp="vortex">دوّامة</button>
+    <button class="chipbtn" data-sp="portal">بوابة</button><button class="chipbtn" data-sp="shield">درع</button><button class="chipbtn" data-sp="stars">نجوم</button>
+  </div>
   <div class="tool panel chip" id="t-analysis"><div id="ana"></div></div>
 </div>
 
 <nav id="nav"></nav>
+<div class="chip" id="toast"></div>
 
 <div id="sheet">
   <div>
@@ -137,7 +147,8 @@
     <div class="set"><span>دقة عالية</span><button class="sw" id="sw-hi" aria-label="دقة عالية"></button></div>
     <div class="set"><span>ثبات الحركة</span><input type="range" id="smooth" min="0" max="100"></div>
     <div class="set"><span>عكس اليدين</span><button class="sw" id="sw-swap" aria-label="عكس اليدين"></button></div>
-    <button class="wide" id="flip">قلب الكاميرا</button>
+    <div class="set"><span>الكاميرا</span></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="chipbtn" data-cm="dual">مزدوجة: خلفية + أمامية</button><button class="chipbtn" data-cm="rear">خلفية فقط</button><button class="chipbtn" data-cm="front">أمامية فقط</button></div>
     <button class="wide" id="close">إغلاق</button>
   </div>
 </div>
@@ -148,10 +159,11 @@
 (() => {
   const $ = id => document.getElementById(id);
   const video = $('cam'), skel = $('skel'), glc = $('gl'), statusEl = $('status'), fpsEl = $('fps'), sctx = skel.getContext('2d');
-  const S = { mode: 'shapes', facing: 'user', skeleton: false, hi: true, smooth: 55, swap: false, model: 'cube' };
+  const S = { mode: 'shapes', cam: 'dual', skeleton: false, hi: true, smooth: 55, swap: false, model: 'cube' };
   try { Object.assign(S, JSON.parse(localStorage.getItem('hw2') || '{}')); } catch (e) {}
   const save = () => { try { localStorage.setItem('hw2', JSON.stringify(S)); } catch (e) {} };
   let W = innerWidth, H = innerHeight, DPR = 1, stream = null, hands = null, running = false, homeOn = true, camInfo = {};
+  const wvideo = $('wcam'); let cm = 'dual', mirT = true, trkStream = null, wStream = null, forceRear = false;
   const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
 
@@ -184,6 +196,46 @@
   const key = new THREE.DirectionalLight(0xffffff, 1.2); key.position.set(250, 450, 700); scene.add(key);
   const rim = new THREE.DirectionalLight(0x88aaff, .7); rim.position.set(-300, 100, -400); scene.add(rim);
 
+  /* ===== العالم: الكاميرا الخلفية كخلفية تتشوّه وتُضاء بالتعويذات ===== */
+  const wTex = new THREE.VideoTexture(wvideo); wTex.update = () => {}; wTex.generateMipmaps = false; wTex.minFilter = THREE.LinearFilter; wTex.magFilter = THREE.LinearFilter;
+  const V4 = () => new THREE.Vector4(), V3 = () => new THREE.Vector3();
+  const wU = { uTex: { value: wTex }, uRes: { value: new THREE.Vector2(1, 1) }, uUvS: { value: new THREE.Vector2(1, 1) }, uWdir: { value: new THREE.Vector2(1, 0) },
+    uMir: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 }, uHas: { value: 0 },
+    uRip: { value: [V4(), V4(), V4(), V4(), V4(), V4()] }, uLt: { value: [V4(), V4(), V4(), V4()] }, uLc: { value: [V3(), V3(), V3(), V3()] },
+    uWater: { value: V4() }, uHeat: { value: V4() }, uWind: { value: V4() }, uSwirl: { value: V4() }, uBulge: { value: V4() }, uSplit: { value: V4() }, uFrost: { value: V4() } };
+  const world = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: wU, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+    fragmentShader: `
+uniform sampler2D uTex; uniform vec2 uRes; uniform vec2 uUvS; uniform vec2 uWdir; uniform float uMir; uniform float uTime; uniform float uFlash; uniform float uHas;
+uniform vec4 uRip[6]; uniform vec4 uLt[4]; uniform vec3 uLc[4];
+uniform vec4 uWater; uniform vec4 uHeat; uniform vec4 uWind; uniform vec4 uSwirl; uniform vec4 uBulge; uniform vec4 uSplit; uniform vec4 uFrost;
+varying vec2 vUv;
+float fall(float d, float r){ return 1.0 - smoothstep(r * .3, r, d); }
+vec3 tex(vec2 p){ vec2 uv = vec2(p.x / uRes.x, 1.0 - p.y / uRes.y); uv = (uv - .5) * uUvS + .5; if (uMir > .5) uv.x = 1.0 - uv.x; return texture2D(uTex, uv).rgb; }
+void main(){
+  if (uHas < .5) { gl_FragColor = vec4(.05, .06, .07, 1.); return; }
+  vec2 p = vec2(vUv.x * uRes.x, (1.0 - vUv.y) * uRes.y); vec2 q = p;
+  vec3 mul = vec3(1.); vec3 add = vec3(0.); float wf = 0.;
+  for (int i = 0; i < 6; i++) { vec4 r = uRip[i]; if (r.w > 0.) { vec2 d = p - r.xy; float L = length(d) + .001; float ring = L - r.z * 420.; q += d / L * exp(-abs(ring) / 26.) * sin(ring * .2) * r.w * 24.; } }
+  if (uWater.w > 0.) { float f = fall(distance(p, uWater.xy), uWater.z) * uWater.w; q += vec2(sin(p.y * .05 + uTime * 3.2), cos(p.x * .05 + uTime * 2.7)) * 9. * f; mul = mix(mul, vec3(.62, .9, 1.15), f * .75); add += vec3(0., .04, .09) * f; }
+  if (uHeat.w > 0.) { float f = fall(distance(p, uHeat.xy), uHeat.z) * uHeat.w; q += vec2(sin(p.y * .09 - uTime * 9.), cos(p.x * .08 + uTime * 8.)) * 7. * f; }
+  if (uWind.w > 0.) { wf = fall(distance(p, uWind.xy), uWind.z) * uWind.w; q += vec2(sin(p.y * .025 + uTime * 7. + p.x * .01), 0.) * 12. * wf; }
+  if (uSwirl.w > 0.) { vec2 d = q - uSwirl.xy; float f = fall(length(d), uSwirl.z) * uSwirl.w; float a = f * 2.4; float c = cos(a); float s = sin(a); q = uSwirl.xy + vec2(d.x * c - d.y * s, d.x * s + d.y * c); }
+  if (uBulge.w > 0.) { vec2 d = q - uBulge.xy; float f = fall(length(d), uBulge.z) * uBulge.w; q = uBulge.xy + d * (1. - .5 * f); }
+  if (uSplit.w > 0.) { vec2 d = q - uSplit.xy; float L = length(d);
+    if (L < uSplit.z) { float seg = 6.2831853 / uSplit.w; float a = mod(atan(d.y, d.x) + uTime * .5, seg); a = abs(a - seg * .5); q = uSplit.xy + L * vec2(cos(a), sin(a)); }
+    add += vec3(.45, .7, 1.) * (1. - smoothstep(0., .07 * uSplit.z + 1., abs(L - uSplit.z))) * .8; }
+  vec3 col;
+  if (wf > 0.) { col = vec3(0.); for (int k = 0; k < 6; k++) { col += tex(q + uWdir * (float(k) - 2.5) * 5. * wf); } col /= 6.; }
+  else { col = tex(q); }
+  if (uFrost.w > 0.) { float f = fall(distance(p, uFrost.xy), uFrost.z) * uFrost.w; col = mix(col, vec3(dot(col, vec3(.3, .6, .1))) * vec3(.75, 1.02, 1.3) + vec3(.06, .1, .16), f * .85); }
+  for (int i = 0; i < 4; i++) { float f = fall(distance(p, uLt[i].xy), uLt[i].z) * uLt[i].w; col *= 1. + f * .35; add += uLc[i] * f; }
+  col += vec3(.55, .7, 1.) * uFlash; col *= 1. + uFlash * .6;
+  gl_FragColor = vec4(col * mul + add, 1.);
+}` }));
+  world.frustumCulled = false; world.renderOrder = -10; scene.add(world);
+
+
   const lin = c => new THREE.Color(c).convertSRGBToLinear();
   const PM = (color, extra) => new THREE.MeshPhysicalMaterial(Object.assign({ color: lin(color), metalness: .3, roughness: .22, clearcoat: 1, clearcoatRoughness: .06, envMapIntensity: 1.25 }, extra));
   const haloTex = (() => {
@@ -193,8 +245,8 @@
   })();
   const mkHalo = col => new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: lin(col), transparent: true, opacity: .4, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
 
-  const gShapes = new THREE.Group(), gDraw = new THREE.Group(), gGeo = new THREE.Group(), gInv = new THREE.Group(), gMake = new THREE.Group(), gAsm = new THREE.Group(), gModel = new THREE.Group();
-  scene.add(gShapes, gDraw, gGeo, gInv, gMake, gAsm, gModel);
+  const gShapes = new THREE.Group(), gDraw = new THREE.Group(), gGeo = new THREE.Group(), gInv = new THREE.Group(), gMake = new THREE.Group(), gAsm = new THREE.Group(), gModel = new THREE.Group(), gSpell = new THREE.Group();
+  scene.add(gShapes, gDraw, gGeo, gInv, gMake, gAsm, gModel, gSpell);
 
   // مجسمات عالية الدقة بحواف مستديرة
   function rbox(r, seg) {
@@ -225,7 +277,7 @@
   function toScreen(p) {
     const vw = video.videoWidth || 1, vh = video.videoHeight || 1, s = Math.max(W / vw, H / vh), ox = (vw * s - W) / 2, oy = (vh * s - H) / 2;
     let x = p.x * vw * s - ox; const y = p.y * vh * s - oy;
-    if (S.facing === 'user') x = W - x;
+    if (mirT) x = W - x;
     return { x, y };
   }
   function bend(a, b, c) {
@@ -256,7 +308,7 @@
     });
   }
   function palmQuat(h) {
-    const p = h.wl, mir = S.facing === 'user', c = q => new THREE.Vector3(mir ? -q.x : q.x, -q.y, -q.z);
+    const p = h.wl, mir = mirT, c = q => new THREE.Vector3(mir ? -q.x : q.x, -q.y, -q.z);
     const Y = c(p[9]).sub(c(p[0])).normalize(), side = c(p[5]).sub(c(p[17]));
     const X = side.sub(Y.clone().multiplyScalar(side.dot(Y))).normalize(), Z = new THREE.Vector3().crossVectors(X, Y);
     return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
@@ -576,9 +628,176 @@
     }).join('') + '<p class="dim">الكاميرا: ' + cam + '</p>';
   }
 
+  /* ================= قسم التعويذات (تتفاعل مع صورة العالم الحقيقي) ================= */
+  const NP = 3000, pPos = new Float32Array(NP * 3), pCol = new Float32Array(NP * 3), pSize = new Float32Array(NP), pAlp = new Float32Array(NP);
+  const pX = new Float32Array(NP), pY = new Float32Array(NP), pVX = new Float32Array(NP), pVY = new Float32Array(NP), pLife = new Float32Array(NP), pMax = new Float32Array(NP), pS0 = new Float32Array(NP), pDrag = new Float32Array(NP), pGy = new Float32Array(NP);
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+  pGeo.setAttribute('size', new THREE.BufferAttribute(pSize, 1)); pGeo.setAttribute('alpha', new THREE.BufferAttribute(pAlp, 1));
+  const pMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uPR: { value: 1 }, uCam: { value: 800 } },
+    vertexShader: 'attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vC; varying float vA; uniform float uPR; uniform float uCam; void main(){ vC=color; vA=alpha; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=size*uPR*uCam/max(1.0,-mv.z); gl_Position=projectionMatrix*mv; }',
+    fragmentShader: 'varying vec3 vC; varying float vA; void main(){ float r=length(gl_PointCoord-vec2(.5)); float a=1.0-smoothstep(0.0,.5,r); gl_FragColor=vec4(vC*(.6+a),vA*a); }' });
+  const pPoints = new THREE.Points(pGeo, pMat); pPoints.frustumCulled = false; gSpell.add(pPoints);
+  let pHead = 0;
+  function spawn(x, y, vx, vy, life, size, hex, drag, gy) {
+    const i = pHead; pHead = (pHead + 1) % NP;
+    pX[i] = x; pY[i] = y; pVX[i] = vx; pVY[i] = vy; pLife[i] = pMax[i] = life; pS0[i] = size; pDrag[i] = drag; pGy[i] = gy;
+    pCol[i * 3] = ((hex >> 16) & 255) / 255; pCol[i * 3 + 1] = ((hex >> 8) & 255) / 255; pCol[i * 3 + 2] = (hex & 255) / 255;
+  }
+  function stepParticles(dt) {
+    for (let i = 0; i < NP; i++) {
+      if (pLife[i] <= 0) { pAlp[i] = 0; continue; }
+      pLife[i] -= dt; if (pLife[i] <= 0) { pAlp[i] = 0; continue; }
+      const f = Math.exp(-pDrag[i] * dt); pVX[i] *= f; pVY[i] = pVY[i] * f + pGy[i] * dt; pX[i] += pVX[i] * dt; pY[i] += pVY[i] * dt;
+      const u = pLife[i] / pMax[i];
+      pPos[i * 3] = pX[i] - W / 2; pPos[i * 3 + 1] = H / 2 - pY[i]; pAlp[i] = Math.min(1, u * 1.6); pSize[i] = pS0[i] * (.35 + .65 * u);
+    }
+    pGeo.attributes.position.needsUpdate = pGeo.attributes.color.needsUpdate = pGeo.attributes.size.needsUpdate = pGeo.attributes.alpha.needsUpdate = true;
+    pMat.uniforms.uPR.value = renderer.getPixelRatio(); pMat.uniforms.uCam.value = cam3.position.z;
+  }
+  const rnd = (a, b) => a + Math.random() * (b - a), rc = a => a[Math.floor(Math.random() * a.length)];
+  const FIRE = [0xffd36b, 0xff9a2e, 0xff5a1a, 0xff3b1a], ICE = [0xbfe9ff, 0xffffff, 0x6ec8ff, 0x9fdcff], VORT = [0xb06bff, 0xff6bd6, 0x6bd5ff, 0xffffff], GOLD = [0xffb347, 0xff8a1f, 0xffe08a, 0xffd27a];
+  const WATER = [0x6ec8ff, 0x9fe0ff, 0xffffff, 0x3a9bff], WINDC = [0xeaf2ff, 0xcfd9e6, 0xffffff], LEAF = [0x9ccf6a, 0xd2b48c, 0xb5c97a], SPLC = [0x7a9bff, 0xc08bff, 0xffffff, 0x6bd5ff];
+  const hueHex = h => { _c.setHSL(h % 1, 1, .62); return (Math.round(_c.r * 255) << 16) | (Math.round(_c.g * 255) << 8) | Math.round(_c.b * 255); };
+  const SPN = { fire: 'نار', bolt: 'برق', water: 'ماء', wind: 'رياح', split: 'انقسام', ice: 'جليد', vortex: 'دوّامة', portal: 'بوابة', shield: 'درع', stars: 'نجوم' };
+  const spl = { x: 0, y: 0, ux: 0, uy: -1, tx: 0, ty: 0, dx: 0, dy: -1, mx: 0, my: 0, r: 80, px: 0, py: 0, charge: 0, fist: false, pinch: false };
+  const splT = Object.assign({}, spl), projs = [], rips = [], pulses = [], acc = {};
+  let lockSp = 'auto', spSpell = null, spPw = 1, bt = 0, boltPts = [], boltMid = { x: 0, y: 0 }, worldLum = .5, lumT = 0;
+  const fx = { water: 0, heat: 0, wind: 0, swirl: 0, bulge: 0, split: 0, frost: 0, flash: 0 }, wvel = { x: 1, y: -.15 };
+  const emit = (key, rate, dt, fn) => { acc[key] = (acc[key] || 0) + rate * dt; let n = 0; while (acc[key] >= 1 && n++ < 80) { acc[key]--; fn(); } };
+  function explode(x, y, pw) {
+    const m = .6 + .4 * pw;
+    for (let i = 0; i < 160; i++) { const a = rnd(0, 6.283), v = rnd(80, 560) * m; spawn(x, y, Math.cos(a) * v, Math.sin(a) * v, rnd(.5, 1.2), rnd(8, 24) * m, rc(FIRE), 2.2, 120); }
+    for (let i = 0; i < 70; i++) { const a = i / 70 * 6.283; spawn(x, y, Math.cos(a) * 420 * m, Math.sin(a) * 420 * m, .55, 12, 0xffe2a0, 2.6, 0); }
+    rips.push({ x, y, t: 0, amp: .9 }); pulses.push({ x, y, s: m, a: 1 }); fx.flash = Math.max(fx.flash, .35);
+  }
+  function launch() { projs.push({ x: spl.x, y: spl.y, vx: spl.ux * 1100, vy: spl.uy * 1100, t: 0, a: 0, pw: spPw * (.6 + spl.charge) }); }
+  function applySpell() {
+    cursors = [];
+    if (!R) { spSpell = null; spl.fist = false; return 'ارفع يدك اليمنى: قبضة = نار · ١ = برق · ٢ = ماء · ٣ = رياح · ٤ = انقسام · ٥ = درع · قرص = نجوم'; }
+    const p = R.pts, c = p[9], ux = c.x - p[0].x, uy = c.y - p[0].y, ul = Math.hypot(ux, uy) || 1, ix = p[8].x - p[5].x, iy = p[8].y - p[5].y, il = Math.hypot(ix, iy) || 1;
+    Object.assign(splT, { x: c.x, y: c.y, ux: ux / ul, uy: uy / ul, tx: p[8].x, ty: p[8].y, dx: ix / il, dy: iy / il, mx: (p[4].x + p[8].x) / 2, my: (p[4].y + p[8].y) / 2, r: R.palm });
+    spPw = .45 + lk * 1.3; spl.pinch = R.pinchOn;
+    const s = lockSp !== 'auto' ? lockSp : R.pinchOn ? 'stars' : ({ 0: 'fire', 1: 'bolt', 2: 'water', 3: 'wind', 4: 'split', 5: 'shield' })[R.n], fist = s === 'fire' && (lockSp !== 'auto' ? R.n === 0 : true);
+    if (spl.fist && !fist) { if (spl.charge > .2) launch(); spl.charge = 0; }
+    spl.fist = fist; spSpell = s;
+    return 'تعويذة: <b>' + SPN[s] + '</b> · القوة: ' + Math.round(lk * 100) + '%' + (s === 'fire' ? (fist ? ' · افتح يدك لإطلاقها' : ' · اقبض يدك لتشحنها') : '');
+  }
+  function updateSpell(dt, t) {
+    const k = 1 - Math.exp(-dt * 24);
+    for (const key2 of ['x', 'y', 'ux', 'uy', 'tx', 'ty', 'dx', 'dy', 'mx', 'my', 'r']) spl[key2] += (splT[key2] - spl[key2]) * k;
+    { const vx = (spl.x - spl.px) / dt, vy = (spl.y - spl.py) / dt, sv = Math.hypot(vx, vy); if (sv > 90 && sv < 6000) { wvel.x += (vx / sv - wvel.x) * .15; wvel.y += (vy / sv - wvel.y) * .15; } spl.px = spl.x; spl.py = spl.y; }
+    const s = spSpell, pw = spPw;
+    if (s) {
+      spl.charge = (s === 'fire' && spl.fist) ? Math.min(1, spl.charge + dt * .8) : 0;
+      if (s === 'fire' && spl.fist) {
+        const rad = (12 + 62 * spl.charge) * pw, cx = spl.x + spl.ux * spl.r * .3, cy = spl.y + spl.uy * spl.r * .3;
+        emit('f', 300 + 500 * spl.charge, dt, () => { const a = rnd(0, 6.283), dd = rad * Math.sqrt(Math.random()) * .6; spawn(cx + Math.cos(a) * dd, cy + Math.sin(a) * dd, rnd(-30, 30), rnd(-140, -40), rnd(.4, .9), rnd(.35, .9) * rad, rc(FIRE), 1.2, -60); });
+        emit('fc', 90, dt, () => spawn(cx + rnd(-4, 4), cy + rnd(-4, 4), 0, 0, .15, rad * .55, 0xfff3c0, 0, 0));
+      } else if (s === 'bolt') {
+        bt += dt; if (bt > .05 || !boltPts.length) { bt = 0; boltPts = []; for (let i = 0; i <= 12; i++) boltPts.push({ a: i / 12, o: i === 0 ? 0 : rnd(-26, 26) }); fx.flash = Math.max(fx.flash, rnd(.25, .6)); }
+        const L = 140 + 300 * clamp(pw / 1.75, 0, 1), qx = -spl.dy, qy = spl.dx; let prev = null;
+        boltPts.forEach(b => {
+          const x = spl.tx + spl.dx * L * b.a + qx * b.o, y = spl.ty + spl.dy * L * b.a + qy * b.o;
+          if (Math.abs(b.a - .5) < .01) boltMid = { x, y };
+          if (prev) { const n = Math.ceil(Math.hypot(x - prev.x, y - prev.y) / 9);
+            for (let j = 0; j < n; j++) { const q = j / n, X = lerp(prev.x, x, q), Y = lerp(prev.y, y, q); spawn(X, Y, rnd(-20, 20), rnd(-20, 20), .09, rnd(7, 11), 0xeaf6ff, 0, 0); if (j % 2 === 0) spawn(X, Y, 0, 0, .11, rnd(22, 34), 0x5f9bff, 0, 0); } }
+          prev = { x, y };
+        });
+        emit('bs', 80, dt, () => spawn(prev.x, prev.y, rnd(-260, 260), rnd(-260, 260), rnd(.2, .5), rnd(4, 9), 0xcfe6ff, 2.5, 200));
+      } else if (s === 'water') {
+        const m = .6 + .5 * pw;
+        emit('wa', 280 * m, dt, () => { const v = rnd(200, 520) * m, an = rnd(-.7, .7), ca = Math.cos(an), sa = Math.sin(an);
+          spawn(spl.x + rnd(-14, 14), spl.y + rnd(-14, 14), (spl.ux * ca - spl.uy * sa) * v, (spl.ux * sa + spl.uy * ca) * v, rnd(.8, 1.4), rnd(4, 10), rc(WATER), .6, 900); });
+        emit('war', 1.8 + 2 * pw, dt, () => rips.push({ x: spl.x + rnd(-1, 1) * spl.r, y: spl.y + rnd(-1, 1) * spl.r, t: 0, amp: .5 + .5 * pw }));
+      } else if (s === 'wind') {
+        const m = .6 + .5 * pw, wl = Math.hypot(wvel.x, wvel.y) || 1, wx = wvel.x / wl, wy = wvel.y / wl;
+        emit('wi', 260 * m, dt, () => { const off = rnd(-1, 1) * (spl.r + 60) * m, v = rnd(500, 950) * m;
+          spawn(spl.x - wy * off - wx * 40, spl.y + wx * off - wy * 40, wx * v + rnd(-30, 30), wy * v + rnd(-30, 30), rnd(.5, .95), rnd(3, 6), rc(WINDC), .3, 0); });
+        emit('wl', 14, dt, () => spawn(spl.x - wx * 30 + rnd(-40, 40), spl.y - wy * 30 + rnd(-40, 40), wx * rnd(300, 600), wy * rnd(300, 600) - 60, rnd(1, 1.6), rnd(6, 9), rc(LEAF), .5, 40));
+      } else if (s === 'split') {
+        const Rs = (spl.r * 1.6 + 60) * (.6 + .6 * pw) * fx.split;
+        emit('sp', 460, dt, () => { const a = rnd(0, 6.283), ca = Math.cos(a), sa = Math.sin(a); spawn(spl.x + ca * Rs, spl.y + sa * Rs, -sa * 120 + rnd(-30, 30), ca * 120 + rnd(-30, 30), .5, rnd(4, 9), rc(SPLC), 1.2, 0); });
+      } else if (s === 'ice') {
+        const m = .6 + .5 * pw;
+        emit('ic', 240 * (.5 + .5 * pw), dt, () => { const v = rnd(140, 420) * m, an = rnd(-.45, .45), ca = Math.cos(an), sa = Math.sin(an);
+          spawn(spl.tx + rnd(-8, 8), spl.ty + rnd(-8, 8), (spl.ux * ca - spl.uy * sa) * v, (spl.ux * sa + spl.uy * ca) * v, rnd(.8, 1.5), rnd(5, 13), rc(ICE), 1.3, 50); });
+        emit('ic2', 14, dt, () => spawn(spl.tx, spl.ty, spl.ux * rnd(60, 160), spl.uy * rnd(60, 160), 1.4, rnd(22, 34), 0xe6f7ff, 1.6, 30));
+      } else if (s === 'vortex') {
+        const m = .6 + .5 * pw;
+        emit('vo', 420, dt, () => { const a = t * 7 + Math.floor(Math.random() * 3) * 2.094, ox = Math.cos(a), oy = Math.sin(a);
+          spawn(spl.x + ox * 14, spl.y + oy * 14, (ox * 150 - oy * 330) * m, (oy * 150 + ox * 330) * m, rnd(.7, 1.1), rnd(6, 13) * m, rc(VORT), 1.6, -20); });
+      } else if (s === 'portal') {
+        const Rp = (spl.r * 1.2 + 30) * (.55 + .5 * pw);
+        emit('po', 520, dt, () => { const a = rnd(0, 6.283), ca = Math.cos(a), sa = Math.sin(a);
+          spawn(spl.x + ca * Rp, spl.y + sa * Rp, -sa * 170 + rnd(-40, 40), ca * 170 + rnd(-40, 40), .55, rnd(5, 11), rc(GOLD), 1.2, 0); });
+        emit('pe', 80, dt, () => { const a = rnd(0, 6.283), v = rnd(200, 400); spawn(spl.x + Math.cos(a) * Rp, spl.y + Math.sin(a) * Rp, Math.cos(a) * v, Math.sin(a) * v, 1, rnd(3, 7), 0xffa24a, 1.1, 120); });
+      } else if (s === 'shield') {
+        const Rr = (spl.r * 1.5 + 30) * (.55 + .5 * pw), cx = spl.x, cy = spl.y;
+        emit('sh', 700, dt, () => {
+          const r = Math.random(); let x, y;
+          if (r < .5) { const a = rnd(0, 6.283), rr = r < .3 ? Rr : Rr * .84; x = cx + Math.cos(a) * rr; y = cy + Math.sin(a) * rr; }
+          else if (r < .85) { const e = Math.floor(Math.random() * 3), u = Math.random(), a1 = t * .9 + (Math.random() < .5 ? 0 : Math.PI / 3) + e * 2.094, a2 = a1 + 2.094, rr = Rr * .84;
+            x = lerp(cx + Math.cos(a1) * rr, cx + Math.cos(a2) * rr, u); y = lerp(cy + Math.sin(a1) * rr, cy + Math.sin(a2) * rr, u); }
+          else { const a = Math.floor(rnd(0, 12)) * Math.PI / 6 - t * .5, rr = Rr * rnd(.9, 1.1); x = cx + Math.cos(a) * rr; y = cy + Math.sin(a) * rr; }
+          spawn(x, y, 0, 0, .22, rnd(5, 9), Math.random() < .6 ? 0x7ee7ff : 0xffd27a, 0, 0);
+        });
+      } else if (s === 'stars') {
+        const on = spl.pinch;
+        emit('st', on ? 320 : 50, dt, () => { const a = rnd(0, 6.283), v = rnd(20, 160) * (on ? 1 : .4); spawn(spl.mx, spl.my, Math.cos(a) * v, Math.sin(a) * v, rnd(.7, 1.5), rnd(4, 11), hueHex(Math.random()), 1.4, 70); });
+      }
+    } else spl.charge = 0;
+    for (let i = projs.length - 1; i >= 0; i--) {
+      const q = projs[i]; q.t += dt; q.x += q.vx * dt; q.y += q.vy * dt;
+      const sz = 34 * q.pw; q.a += 260 * dt;
+      while (q.a >= 1) { q.a--; spawn(q.x + rnd(-6, 6), q.y + rnd(-6, 6), rnd(-60, 60) - q.vx * .1, rnd(-60, 60) - q.vy * .1, rnd(.3, .6), rnd(.4, .9) * sz, rc(FIRE), 1.5, 0); }
+      spawn(q.x, q.y, 0, 0, .12, sz * 1.1, 0xfff0b0, 0, 0);
+      if (q.t > 2.4 || q.x < -60 || q.x > W + 60 || q.y < -60 || q.y > H + 60) { explode(clamp(q.x, 0, W), clamp(q.y, 0, H), q.pw); projs.splice(i, 1); }
+    }
+    stepParticles(dt);
+  }
+  // قياس إضاءة العالم الحقيقي: في الظلام تتوهج التعويذات أكثر
+  const lc = document.createElement('canvas'); lc.width = lc.height = 12; const lcx = lc.getContext('2d');
+  function sampleLum(ts) {
+    if (ts - lumT < 500 || !(wvideo.readyState >= 2)) return; lumT = ts;
+    try { lcx.drawImage(wvideo, 0, 0, 12, 12); const dd = lcx.getImageData(0, 0, 12, 12).data; let sum = 0; for (let i = 0; i < dd.length; i += 4) sum += dd[i] * .3 + dd[i + 1] * .59 + dd[i + 2] * .11; worldLum += (sum / 144 / 255 - worldLum) * .5; } catch (e) {}
+  }
+  // تحريك صورة العالم: تموّج الماء، سراب النار، هبوب الرياح، التواء الدوّامة، مرآة الانقسام، وإضاءة المشهد بالتعويذات
+  function driveFx(dt, t) {
+    const act = S.mode === 'spell', s = act ? spSpell : null, pw = spPw, k = 1 - Math.exp(-dt * 8), Rg = (spl.r * 1.6 + 60) * (.6 + .6 * pw), lg = 1.7 - .9 * worldLum;
+    wU.uRes.value.set(W, H); wU.uTime.value = t;
+    const va = (wvideo.videoWidth || 1) / (wvideo.videoHeight || 1), sa = W / H;
+    wU.uUvS.value.set(va > sa ? sa / va : 1, va > sa ? 1 : va / sa); wU.uMir.value = cm === 'front' ? 1 : 0; wU.uHas.value = (wvideo.readyState >= 2 && wvideo.videoWidth) ? 1 : 0;
+    const want = { water: s === 'water' ? 1 : 0, heat: (act && projs.length) ? 1 : (s === 'fire' && spl.fist ? .4 + .6 * spl.charge : 0), wind: s === 'wind' ? 1 : 0, swirl: s === 'vortex' ? 1 : 0, bulge: s === 'portal' ? 1 : 0, split: s === 'split' ? 1 : 0, frost: s === 'ice' ? 1 : 0 };
+    for (const key2 in want) fx[key2] += (want[key2] - fx[key2]) * k;
+    const hp = projs.length ? projs[projs.length - 1] : spl, wl = Math.hypot(wvel.x, wvel.y) || 1;
+    wU.uWater.value.set(spl.x, spl.y, Rg, fx.water); wU.uHeat.value.set(hp.x, hp.y, projs.length ? 170 * pw : Rg * .8, fx.heat);
+    wU.uWdir.value.set(wvel.x / wl, wvel.y / wl); wU.uWind.value.set(spl.x, spl.y, Rg * 2.2 + 120, fx.wind);
+    wU.uSwirl.value.set(spl.x, spl.y, Rg * 1.2, fx.swirl); wU.uBulge.value.set(spl.x, spl.y, Rg * 1.1, fx.bulge);
+    wU.uSplit.value.set(spl.x, spl.y, Rg * fx.split, fx.split > .02 ? 6 : 0); wU.uFrost.value.set(spl.tx, spl.ty, Rg * 1.1, fx.frost);
+    for (let i = rips.length - 1; i >= 0; i--) { rips[i].t += dt; if (rips[i].t > 1.8) rips.splice(i, 1); }
+    for (let i = 0; i < 6; i++) { const r = rips[rips.length - 1 - i]; wU.uRip.value[i].set(r ? r.x : 0, r ? r.y : 0, r ? r.t : 0, r ? r.amp * (1 - r.t / 1.8) : 0); }
+    const Ls = [];
+    if (act) {
+      projs.forEach(q => Ls.push({ x: q.x, y: q.y, r: 260 * q.pw, i: 1.1 * lg, c: [1, .55, .2] }));
+      if (s === 'fire' && spl.fist) Ls.push({ x: spl.x, y: spl.y, r: 180 * pw, i: (.4 + .8 * spl.charge) * lg, c: [1, .5, .15] });
+      if (s === 'bolt') Ls.push({ x: boltMid.x, y: boltMid.y, r: 380, i: (.7 + fx.flash) * lg, c: [.55, .7, 1] });
+      if (s === 'portal') Ls.push({ x: spl.x, y: spl.y, r: Rg * 1.6, i: .8 * lg, c: [1, .7, .25] });
+      if (s === 'shield') Ls.push({ x: spl.x, y: spl.y, r: Rg * 1.4, i: .5 * lg, c: [.4, .85, 1] });
+      if (s === 'split') Ls.push({ x: spl.x, y: spl.y, r: Rg * 1.3, i: .5 * lg, c: [.5, .55, 1] });
+    }
+    pulses.forEach(q => Ls.push({ x: q.x, y: q.y, r: 420 * q.s, i: 1.6 * q.a * lg, c: [1, .6, .25] }));
+    Ls.sort((a, b) => b.i - a.i);
+    for (let i = 0; i < 4; i++) { const l = Ls[i]; if (l) { wU.uLt.value[i].set(l.x, l.y, l.r, l.i); wU.uLc.value[i].set(l.c[0], l.c[1], l.c[2]); } else wU.uLt.value[i].set(0, 0, 1, 0); }
+    fx.flash *= Math.exp(-dt * 9); wU.uFlash.value = fx.flash;
+    for (let i = pulses.length - 1; i >= 0; i--) { pulses[i].a -= dt * 2.2; if (pulses[i].a <= 0) pulses.splice(i, 1); }
+  }
+  pick('[data-sp]', 'sp', v => lockSp = v);
+
   /* ================= الأقسام والتنقل ================= */
-  const MODES = { shapes: applyShapes, draw: applyDraw, geo: applyGeo, invent: applyInvent, make: applyMake, asm: applyAsm, control: applyControl, analysis: applyAnalysis };
+  const MODES = { spell: applySpell, shapes: applyShapes, draw: applyDraw, geo: applyGeo, invent: applyInvent, make: applyMake, asm: applyAsm, control: applyControl, analysis: applyAnalysis };
   const SECS = [
+    { id: 'spell', t: 'التعويذات', n: 'تعويذات', d: 'نار وبرق وماء ورياح وانقسام تتفاعل مع العالم من حولك', c: '#ff6bd6', i: '<path d="M12 2l1.8 5.4L19 9l-5.2 1.6L12 16l-1.8-5.4L5 9l5.2-1.6z M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9z M19 15l.7 1.6 1.6.7-1.6.7L19 20l-.7-1.6-1.6-.7 1.6-.7z"/>' },
     { id: 'asm', t: 'التركيب', n: 'التركيب', d: 'ركّب المجسمات معاً في مجسم واحد', c: '#ff9bd1', i: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>' },
     { id: 'geo', t: 'الأشكال الهندسية', n: 'هندسة', d: 'امسك الأشكال الطافية وحرّكها', c: '#ffd84a', i: '<circle cx="7.5" cy="7.5" r="4"/><path d="M14 11l4-7 4 7z"/><rect x="3.5" y="14" width="7" height="7"/>' },
     { id: 'invent', t: 'ابتكار', n: 'ابتكار', d: 'أشكال جديدة تتغير مع حركة يدك', c: '#b69bff', i: '<path d="M12 3l2.2 6.3L21 12l-6.8 2.7L12 21l-2.2-6.3L3 12l6.8-2.7z"/>' },
@@ -590,10 +809,10 @@
   const svg = p => '<svg viewBox="0 0 24 24">' + p + '</svg>';
   $('cards').innerHTML = SECS.map(s => '<button class="card" data-open="' + s.id + '"><span class="ic" style="color:' + s.c + '">' + svg(s.i) + '</span><b>' + s.t + '</b><small>' + s.d + '</small></button>').join('');
   $('nav').innerHTML = '<button data-home>' + svg('<path d="M3 11l9-8 9 8 M5 10v10h14V10 M10 20v-6h4v6"/>') + 'الرئيسية</button>' + SECS.map(s => '<button data-mode="' + s.id + '">' + svg(s.i) + s.n + '</button>').join('');
-  const showGroups = () => { gShapes.visible = S.mode === 'shapes'; gDraw.visible = S.mode === 'draw'; gGeo.visible = S.mode === 'geo'; gInv.visible = S.mode === 'invent'; gMake.visible = S.mode === 'make'; gAsm.visible = S.mode === 'asm'; gModel.visible = S.mode === 'control'; };
+  const showGroups = () => { gShapes.visible = S.mode === 'shapes'; gDraw.visible = S.mode === 'draw'; gGeo.visible = S.mode === 'geo'; gInv.visible = S.mode === 'invent'; gMake.visible = S.mode === 'make'; gAsm.visible = S.mode === 'asm'; gModel.visible = S.mode === 'control'; gSpell.visible = S.mode === 'spell'; };
   function resetModeState() {
     setShape(0); model.visible = mHalo.visible = invGroup.visible = invHalo.visible = false; last = null; cursors = [];
-    geoSt.held = asmSt.held = makeSt.held = null; asmPrev = false; [geoRecs, asmRecs, [makeRec]].forEach(a => a.forEach(r => r.held = false));
+    geoSt.held = asmSt.held = makeSt.held = null; pLife.fill(0); projs.length = 0; rips.length = 0; pulses.length = 0; spSpell = null; spl.charge = 0; spl.fist = false; asmPrev = false; [geoRecs, asmRecs, [makeRec]].forEach(a => a.forEach(r => r.held = false));
   }
   function setMode(m) {
     S.mode = m; save(); resetModeState();
@@ -660,26 +879,52 @@
       invS += (invSt - invS) * k; invGroup.scale.setScalar(invS); updateInv(t);
       invHalo.position.copy(invGroup.position); invHalo.position.z -= 30; invHalo.scale.setScalar(invS * 2.4);
     }
+    if (S.mode === 'spell') updateSpell(dt, t);
+    sampleLum(ts); driveFx(dt, t);
     renderer.render(scene, cam3);
   }
   requestAnimationFrame(frame);
 
-  /* ================= الكاميرا (صافية وبأعلى دقة ومعدل متاح) ================= */
-  const PROFILES = [
-    { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { min: 60, ideal: 120 } },
-    { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } },
-    { width: { ideal: 1280 }, height: { ideal: 720 } }];
-  async function startCamera() {
-    if (stream) stream.getTracks().forEach(t => t.stop());
+  /* ================= الكاميرا: الخلفية للعالم والأمامية لتتبّع اليد ================= */
+  let toastT = 0, camMsg = '', worldWatched = false;
+  function toast(m) { const e = $('toast'); e.textContent = m; e.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { e.style.display = 'none'; }, 6500); }
+  const getCam = async (facing, profiles) => {
     let err = null;
-    for (const p of PROFILES) {
-      try { stream = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ facingMode: S.facing }, p), audio: false }); err = null; break; }
-      catch (e) { err = e; if (e.name === 'NotAllowedError') throw e; }
+    for (const p of profiles) { try { return await navigator.mediaDevices.getUserMedia({ video: Object.assign({ facingMode: facing }, p), audio: false }); } catch (e) { err = e; if (e.name === 'NotAllowedError') throw e; } }
+    throw err;
+  };
+  const CAM_HI = [{ width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { min: 60, ideal: 120 } }, { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } }, { width: { ideal: 1280 }, height: { ideal: 720 } }];
+  const CAM_MID = [{ width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, { width: { ideal: 1280 }, height: { ideal: 720 } }];
+  const CAM_LOW = [{ width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 } }, { width: { ideal: 640 }, height: { ideal: 480 } }];
+  const stopStream = st => { if (st) st.getTracks().forEach(t => { t.onended = null; t.stop(); }); };
+  const attach = async (el, st, mirror) => { el.srcObject = st; el.classList.toggle('mirror', mirror); await el.play(); };
+  async function startCamera() {
+    stopStream(trkStream); if (wStream !== trkStream) stopStream(wStream); trkStream = wStream = null; camMsg = '';
+    const wasDual = S.cam === 'dual'; let mode = (forceRear && wasDual) ? 'rear' : S.cam;
+    if (mode === 'dual') {
+      try {
+        trkStream = await getCam('user', CAM_LOW); wStream = await getCam('environment', CAM_MID);
+        await new Promise(r => setTimeout(r, 700));
+        if (trkStream.getVideoTracks()[0].readyState !== 'live' || wStream.getVideoTracks()[0].readyState !== 'live') throw new Error('dual');
+        const fall = () => { if (cm !== 'dual') return; forceRear = true; startCamera().then(() => toast(camMsg)).catch(() => {}); };
+        trkStream.getVideoTracks()[0].onended = wStream.getVideoTracks()[0].onended = fall;
+      } catch (e) {
+        if (e.name === 'NotAllowedError') throw e;
+        stopStream(trkStream); stopStream(wStream); trkStream = wStream = null; mode = 'rear';
+      }
     }
-    if (err) throw err;
-    video.srcObject = stream; video.classList.toggle('mirror', S.facing === 'user'); await video.play();
-    const tr = stream.getVideoTracks()[0]; camInfo = tr.getSettings ? tr.getSettings() : {};
-    try { await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {}
+    if (wasDual && mode === 'rear') camMsg = 'هاتفك لا يشغّل الكاميرتين معاً، فتم استخدام الخلفية فقط: أظهر يدك أمام الكاميرا الخلفية';
+    if (mode !== 'dual') trkStream = wStream = await getCam(mode === 'front' ? 'user' : 'environment', CAM_HI);
+    cm = mode; mirT = mode !== 'rear';
+    document.body.classList.toggle('dual', cm === 'dual'); video.classList.toggle('pip', cm === 'dual');
+    await attach(video, trkStream, mirT); await attach(wvideo, wStream, cm === 'front');
+    const tr = trkStream.getVideoTracks()[0]; camInfo = tr.getSettings ? tr.getSettings() : {};
+    try { await wStream.getVideoTracks()[0].applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {}
+    if (!worldWatched) {
+      worldWatched = true;
+      if (wvideo.requestVideoFrameCallback) { const f = () => { wTex.needsUpdate = true; wvideo.requestVideoFrameCallback(f); }; wvideo.requestVideoFrameCallback(f); }
+      else setInterval(() => { wTex.needsUpdate = true; }, 33);
+    }
   }
   function loop() {
     if (running) return; running = true; let busy = false;
@@ -707,11 +952,11 @@
       }
       err.textContent = '';
     }
-    homeOn = false; $('home').classList.remove('on'); setMode(id);
+    homeOn = false; $('home').classList.remove('on'); setMode(id); if (camMsg) toast(camMsg);
   }
 
   /* ================= الإعدادات ================= */
-  const syncSet = () => { $('sw-skel').classList.toggle('on', S.skeleton); $('sw-hi').classList.toggle('on', S.hi); $('sw-swap').classList.toggle('on', S.swap); $('smooth').value = S.smooth; };
+  const syncSet = () => { $('sw-skel').classList.toggle('on', S.skeleton); $('sw-hi').classList.toggle('on', S.hi); $('sw-swap').classList.toggle('on', S.swap); $('smooth').value = S.smooth; document.querySelectorAll('[data-cm]').forEach(b => b.classList.toggle('sel', b.dataset.cm === S.cam)); };
   const openSheet = () => { syncSet(); $('sheet').classList.add('on'); };
   $('gear').onclick = $('gear2').onclick = openSheet;
   $('gear2').innerHTML = $('gear').innerHTML;
@@ -721,14 +966,14 @@
   $('sw-hi').onclick = () => { S.hi = !S.hi; save(); syncSet(); applyOpts(); };
   $('sw-swap').onclick = () => { S.swap = !S.swap; save(); syncSet(); };
   $('smooth').oninput = e => { S.smooth = +e.target.value; save(); };
-  $('flip').onclick = async () => {
-    S.facing = S.facing === 'user' ? 'environment' : 'user'; save();
-    try { await startCamera(); } catch (e) { S.facing = S.facing === 'user' ? 'environment' : 'user'; }
+  pick('[data-cm]', 'cm', async v => {
+    S.cam = v; forceRear = false; save();
+    if (hands) { try { await startCamera(); if (camMsg) toast(camMsg); } catch (e) { toast('تعذّر تغيير الكاميرا'); } }
     $('sheet').classList.remove('on');
-  };
+  });
   window.__back = () => { if (!homeOn) { showHome(); return true; } return false; };
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && hands && stream && stream.getVideoTracks().every(t => t.readyState === 'ended')) startCamera().catch(() => {});
+    if (!document.hidden && hands && trkStream && trkStream.getVideoTracks().every(t => t.readyState === 'ended')) startCamera().catch(() => {});
   });
 
   if (!SECS.some(s => s.id === S.mode)) S.mode = 'shapes';
